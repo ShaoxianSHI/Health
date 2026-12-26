@@ -1,0 +1,32 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+# Nuitka 编译失败时写在当前目录的崩溃报告
+nuitka-crash-report.xml
+
+# ---- macOS ----
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# ---- 本地运行数据 ----
+/tmp-data/
+
+# ---- 编辑器 ----
+.idea/
+.vscode/
+*.swp

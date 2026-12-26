@@ -1,0 +1,62 @@
+[project]
+name = "health"
+version = "0.1.0"
+description = "健康：第三方 Garmin 健康数据桌面应用（macOS / Python + PySide6），Things 3 风格，只读同步"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "pyside6>=6.8,<6.12",
+]
+
+[project.scripts]
+health = "health.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-xdist>=3.6",
+    "ruff>=0.9",
+    "mypy>=1.14",
+]
+# 打包工具：把源码编译成自包含的 Health.app（见 scripts/build_app.py）。
+# 单独成组是因为它只在打包时用到，还会拖一堆编译期依赖。
+build = [
+    "nuitka>=2.7",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/health"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# "N" 在本仓库只针对 Qt 覆写的方法名（paintEvent、mousePressEvent…）；大写开关会在
+# 需要处显式 noqa。RUF001/002/003 是「易混淆 Unicode」，而注释与文案全是中文，故不开 RUF 整组。
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF022"]
+
+[tool.ruff.lint.per-file-ignores]
+# 自动生成的 Material Symbols 路径数据，一行一个图标，不限制行长。
+"src/health/ui/icons_data.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/health/core"]
+strict = true
+warn_unreachable = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 默认分进程并行（`uv run pytest` 就是并行的）；调试单个用例用 `-n 0`。
+addopts = "-q --dist loadfile -n auto"
+filterwarnings = [
+    "error::pytest.PytestUnhandledThreadExceptionWarning",
+]
