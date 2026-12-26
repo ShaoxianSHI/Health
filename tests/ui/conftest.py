@@ -71,7 +71,7 @@ def make_window(qt_app: QApplication, settle):
         *,
         theme: str = "light",
         width: int = 1280,
-        height: int = 900,
+        height: int = 840,
         start: bool = True,
     ):
         apply_theme(qt_app, theme)

@@ -1,16 +1,14 @@
-"""主窗口：全宽桌面仪表盘——固定顶栏 + 统一总览页（不再有底部/侧栏标签划分）。
+"""主窗口：固定顶栏 + 单一工作台（左侧日历侧栏 + 右侧日概览 / 运动详情）与模态设置对话框。
 
-根阶段（加载 / 引导 / 致命错误）占满窗口；就绪后外壳为：
-    ┌ 顶栏（品牌 · 标题 · 日期 · 同步状态 · 操作图标） ┐
-    ├────────────────────────────────────────────────────┤
-    │ 统一总览页（丰富指标 / 运动详情为覆盖层；设置是模态对话框）│
-    └────────────────────────────────────────────────────┘
+不再有「健康 / 运动 / 日历」页面切换，也没有指标独立页面：所有内容围绕同一个
+工作台组织，由左侧日历驱动选中日期。根栈只负责加载 / 引导 / 致命错误 / 就绪外壳。
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
+from datetime import timedelta
 
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QKeySequence, QShortcut
@@ -27,36 +25,35 @@ from PySide6.QtWidgets import (
 
 from health import __version__
 from health.controller import HealthController, HealthUiState, Stage
-from health.core.format import format_date_with_weekday, format_sync_time
-from health.core.metrics import RICH_METRICS, MetricKind, metric_icon_name, metric_title
+from health.core.format import format_sync_time
+from health.core.model import YearMonth
 from health.ui import launchers
 from health.ui.design import (
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
     MIN_WINDOW_HEIGHT,
     MIN_WINDOW_WIDTH,
+    TOPBAR_HEIGHT,
 )
-from health.ui.pages.activity_detail import ActivityDetailPage
 from health.ui.pages.base import ScrollPage
-from health.ui.pages.dashboard import DashboardPage
-from health.ui.pages.metric_detail import MetricDetailPage
 from health.ui.pages.onboarding import OnboardingPage
 from health.ui.pages.settings import SettingsDialog
 from health.ui.pages.status import FatalErrorPage, LoadingPage
-from health.ui.theme import METRIC_COLORS, current_palette, theme_notifier
-from health.ui.widgets import IconButton, IconLabel, LogoMark, Spinner, hbox, make_label
+from health.ui.pages.workspace import WorkspacePage
+from health.ui.theme import current_palette, theme_notifier
+from health.ui.widgets import IconButton, LogoMark, Spinner, hbox, make_label
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class TopToolbar(QFrame):
-    """固定顶栏：品牌 / 返回 / 标题 / 日期（左）与同步状态、刷新、Garmin、设置（右）。"""
+    """固定顶栏：品牌 / 标题 + 同步状态、刷新、Garmin、设置。"""
 
     def __init__(self, controller: HealthController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._controller = controller
         self.setObjectName("toolbar")
-        self.setFixedHeight(52)
+        self.setFixedHeight(TOPBAR_HEIGHT)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         palette = current_palette()
         row = hbox(0, (16, 0, 14, 0))
@@ -66,22 +63,10 @@ class TopToolbar(QFrame):
         self.brand = LogoMark(22)
         row.addWidget(self.brand, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addSpacing(8)
-
-        self.back_button = IconButton("arrow_back", "返回", size=28, icon_size=18)
-        self.back_button.clicked.connect(self._go_back)
-        self.back_button.setVisible(False)
-        row.addWidget(self.back_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addSpacing(6)
-
-        self.icon = IconLabel("favorite_fill", palette.primary, 17)
-        self.icon.setVisible(False)
-        row.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addSpacing(7)
-
-        self.title_label = make_label("", "titleLarge", size=17, weight=600)
+        self.title_label = make_label("健康", "titleLarge", size=17, weight=600)
         row.addWidget(self.title_label, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addSpacing(10)
-        self.subtitle_label = make_label("", "bodySmall", "variant", tabular=True)
+        row.addSpacing(8)
+        self.subtitle_label = make_label("Garmin 健康数据", "bodySmall", "variant")
         row.addWidget(self.subtitle_label, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addStretch(1)
 
@@ -107,7 +92,7 @@ class TopToolbar(QFrame):
             self.garmin_button = IconButton(
                 "", "打开 Garmin Connect", size=30, icon_size=19, image=garmin_pixmap
             )
-        else:  # 资源缺失时的兜底
+        else:
             self.garmin_button = IconButton(
                 "open_in_new", "打开 Garmin Connect", size=30, icon_size=17
             )
@@ -118,48 +103,14 @@ class TopToolbar(QFrame):
         self.settings_button.clicked.connect(controller.open_settings)
         row.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignVCenter)
 
-    def _go_back(self) -> None:
-        state = self._controller.state
-        if state.show_settings:
-            self._controller.close_settings()
-        elif state.open_metric is not None:
-            self._controller.close_metric()
-        elif state.open_activity_id is not None:
-            self._controller.close_activity()
-
     def _open_garmin(self) -> None:
         if not launchers.open_garmin_connect():
             QMessageBox.information(self.window(), "健康", "未找到可用的浏览器")
 
-    def update_for(self, state: HealthUiState, key: tuple) -> None:
+    def update_for(self, state: HealthUiState) -> None:
         palette = current_palette()
-        today = self._controller.today()
-        kind = key[0]
-        overlay = kind != "dashboard"
-        show_actions = not overlay
-        self.brand.setVisible(not overlay)
-        self.back_button.setVisible(overlay)
-        self.back_button.set_icon("arrow_back")
-        self.icon.setVisible(False)
-        self.subtitle_label.setVisible(False)
-        self.subtitle_label.setText("")
-        if kind == "dashboard":
-            self.title_label.setText("健康")
-            self.subtitle_label.setText(format_date_with_weekday(today))
-            self.subtitle_label.setVisible(True)
-        elif kind == "metric":
-            metric_kind: MetricKind = key[1]
-            self.title_label.setText(metric_title(metric_kind))
-            self.icon.set_icon(metric_icon_name(metric_kind), METRIC_COLORS[metric_kind])
-            self.icon.setVisible(True)
-        elif kind == "activity":
-            self.title_label.setText("运动详情")
-
-        # 右侧：同步状态始终显示；操作按钮只在总览页出现。
         self.error_retry.setVisible(state.sync_error is not None)
-        self.refresh_button.setVisible(show_actions and not state.is_syncing)
-        self.garmin_button.setVisible(show_actions)
-        self.settings_button.setVisible(show_actions)
+        self.refresh_button.setVisible(not state.is_syncing)
         self.status_spinner.setVisible(state.is_syncing)
         if state.is_syncing:
             self.status_spinner.start()
@@ -183,12 +134,12 @@ class TopToolbar(QFrame):
 
     def _set_status_color(self, color: QColor) -> None:
         self.status_label.setStyleSheet(
-            f"color: rgba({color.red()}, {color.green()}, {color.blue()}, 1.0);"
+            f"color: rgba({color.red()}, {color.green()}, {color.blue()}, {color.alphaF():.3f});"
         )
 
 
 class MainWindow(QMainWindow):
-    """主窗口：根阶段页面 + 固定顶栏 + 统一总览页与覆盖层。"""
+    """主窗口：根阶段页面 / 固定顶栏 + 单一工作台 / 设置对话框。"""
 
     def __init__(self, controller: HealthController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -196,9 +147,7 @@ class MainWindow(QMainWindow):
         self._closed = False
         self._stage_widget: QWidget | None = None
         self._stage_key: tuple | None = None
-        self._page: QWidget | None = None
-        self._content_key: tuple | None = None
-        self._dashboard: DashboardPage | None = None
+        self._page: WorkspacePage | None = None
         self._settings_dialog: SettingsDialog | None = None
 
         self.setWindowTitle("健康")
@@ -251,6 +200,19 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self._settings_action)
 
         view_menu = menu_bar.addMenu("显示")
+        self._prev_day_action = QAction("前一天", self)
+        self._prev_day_action.setMenuRole(QAction.MenuRole.NoRole)
+        self._prev_day_action.triggered.connect(lambda: self._shift_day(-1))
+        view_menu.addAction(self._prev_day_action)
+        self._next_day_action = QAction("后一天", self)
+        self._next_day_action.setMenuRole(QAction.MenuRole.NoRole)
+        self._next_day_action.triggered.connect(lambda: self._shift_day(1))
+        view_menu.addAction(self._next_day_action)
+        self._today_action = QAction("回到今天", self)
+        self._today_action.setMenuRole(QAction.MenuRole.NoRole)
+        self._today_action.triggered.connect(self._go_today)
+        view_menu.addAction(self._today_action)
+        view_menu.addSeparator()
         self._back_action = QAction("返回", self)
         self._back_action.setMenuRole(QAction.MenuRole.NoRole)
         self._back_action.triggered.connect(self._go_back)
@@ -274,10 +236,33 @@ class MainWindow(QMainWindow):
         state = self.controller.state
         if state.show_settings:
             self.controller.close_settings()
-        elif state.open_metric is not None:
-            self.controller.close_metric()
         elif state.open_activity_id is not None:
             self.controller.close_activity()
+
+    def _pick_day(self, day) -> None:
+        state = self.controller.state
+        if state.stage != Stage.READY:
+            return
+        today = self.controller.today()
+        if day > today:
+            day = today
+        if state.open_activity_id is not None:
+            self.controller.close_activity()
+        month = YearMonth.from_date(day)
+        if state.visible_month != month:
+            self.controller.show_month(month)
+        self.controller.select_date(day)
+
+    def _shift_day(self, delta: int) -> None:
+        state = self.controller.state
+        if state.stage != Stage.READY:
+            return
+        base = state.selected_date or self.controller.today()
+        self._pick_day(base + timedelta(days=delta))
+
+    def _go_today(self) -> None:
+        if self.controller.state.stage == Stage.READY:
+            self._pick_day(self.controller.today())
 
     def _open_garmin(self) -> None:
         if not launchers.open_garmin_connect():
@@ -312,24 +297,12 @@ class MainWindow(QMainWindow):
             old_stage.deleteLater()
         else:
             self.root_stack.setCurrentIndex(0)
-        key = self._page_key(state)
-        self.toolbar.update_for(state, key)
-        self._show_content(key, state)
+        self.toolbar.update_for(state)
+        self._show_workspace(state)
         self._sync_settings_dialog(state)
         if not getattr(self, "_initial_focus_cleared", False):
             self._initial_focus_cleared = True
             QTimer.singleShot(0, self._clear_initial_toolbar_focus)
-
-    def _page_key(self, state: HealthUiState) -> tuple:
-        if state.open_metric is not None and state.open_metric in RICH_METRICS:
-            return ("metric", state.open_metric)
-        if state.open_activity_id is not None:
-            snapshot = state.snapshot
-            if snapshot is None or snapshot.activity(state.open_activity_id) is None:
-                QTimer.singleShot(0, self.controller.close_activity)
-            else:
-                return ("activity", state.open_activity_id)
-        return ("dashboard",)
 
     def _show_stage(self, state: HealthUiState) -> None:
         if state.stage == Stage.LOADING:
@@ -360,20 +333,17 @@ class MainWindow(QMainWindow):
             self.root_stack.removeWidget(old)
             old.deleteLater()
 
-    def _page_for_key(self, key: tuple) -> QWidget:
-        """统一总览页常驻（保留滚动位置与运动筛选）；覆盖层页面每次新建。"""
-        kind = key[0]
-        if kind == "dashboard":
-            if self._dashboard is None:
-                self._dashboard = DashboardPage(self.controller)
-                self._dashboard.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            return self._dashboard
-        if kind == "metric":
-            return MetricDetailPage(self.controller, key[1])
-        return ActivityDetailPage(self.controller, key[1])
+    def _show_workspace(self, state: HealthUiState) -> None:
+        if self._page is None:
+            page = WorkspacePage(self.controller)
+            page.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self.content_stack.addWidget(page)
+            self.content_stack.setCurrentWidget(page)
+            self._page = page
+        self._page.render(state)
+        self._page.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _sync_settings_dialog(self, state: HealthUiState) -> None:
-        """设置是一个紧凑的模态对话框，不占用整页内容区域。"""
         if state.stage == Stage.READY and state.show_settings:
             if self._settings_dialog is None:
                 dialog = SettingsDialog(self.controller, self)
@@ -399,48 +369,24 @@ class MainWindow(QMainWindow):
         if self._settings_dialog is not None and self.controller.state.show_settings:
             self.controller.close_settings()
 
-    def _show_content(self, key: tuple, state: HealthUiState) -> None:
-        if key == self._content_key and self._page is not None:
-            self._page.render(state)
-            return
-        old = self._page
-        if old is not None and old is not self._dashboard:
-            old.hide()
-            self.content_stack.removeWidget(old)
-            old.deleteLater()
-        page = self._page_for_key(key)
-        if self.content_stack.indexOf(page) == -1:
-            self.content_stack.addWidget(page)
-        self.content_stack.setCurrentWidget(page)
-        self._page = page
-        self._content_key = key
-        page.render(state)
-        if key[0] == "dashboard":
-            # 把焦点给内容页而不是顶栏第一个按钮，避免启动即出现按钮焦点环。
-            page.setFocus(Qt.FocusReason.OtherFocusReason)
-
     # ------------------------------------------------------------------ 主题 / 生命周期
 
     def _on_theme_changed(self) -> None:
         if self._closed:
             return
-        # 主题切换后重建顶栏与当前页面（自绘控件与半透明色块全部按新调色板重算）。
         old_toolbar = self.toolbar
         self.toolbar = TopToolbar(self.controller)
         self.shell_layout.insertWidget(0, self.toolbar)
         self.shell_layout.removeWidget(old_toolbar)
         old_toolbar.hide()
         old_toolbar.deleteLater()
-
         self._close_settings_dialog()
         while self.content_stack.count():
             page_widget = self.content_stack.widget(0)
             self.content_stack.removeWidget(page_widget)
             page_widget.hide()
             page_widget.deleteLater()
-        self._dashboard = None
         self._page = None
-        self._content_key = None
         if self._stage_widget is not None:
             old_stage = self._stage_widget
             self.root_stack.removeWidget(old_stage)
@@ -451,7 +397,6 @@ class MainWindow(QMainWindow):
         self._on_state_changed(self.controller.state)
 
     def _clear_initial_toolbar_focus(self) -> None:
-        """避免窗口初次显示时顶栏第一个按钮带着焦点环出现（点击 / Tab 后才显示焦点）。"""
         if self._closed:
             return
         focused = QApplication.focusWidget()

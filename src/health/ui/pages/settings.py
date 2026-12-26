@@ -1,4 +1,4 @@
-"""设置对话框：紧凑的偏好设置面板（内容装得下即止，不作为空白大页面单独出现）。"""
+"""设置对话框：单面板、紧凑的模态偏好设置（不占整页、不堆叠小卡片）。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,12 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
 
 from health import __version__
 from health.controller import HealthController, HealthUiState
-from health.ui.design import SETTINGS_PADDING_X, SETTINGS_PADDING_Y, SETTINGS_WIDTH
+from health.ui.design import (
+    CARD_PADDING,
+    SETTINGS_PADDING_X,
+    SETTINGS_PADDING_Y,
+    SETTINGS_WIDTH,
+)
 from health.ui.pages.base import error_banner_if_needed
 from health.ui.theme import current_palette
 from health.ui.widgets import (
@@ -24,7 +29,7 @@ from health.ui.widgets import (
 
 
 class SettingsDialog(QDialog):
-    """窗口模态设置对话框：Garmin 账户操作 + 关于。关闭即清理状态。"""
+    """窗口模态设置对话框：Garmin 账户操作 + 关于，单面板内用分隔线分区。"""
 
     def __init__(self, controller: HealthController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -38,7 +43,6 @@ class SettingsDialog(QDialog):
         self.setLayout(self._root)
 
     def render(self, state: HealthUiState) -> None:
-        # 清空旧内容（延后销毁）
         while self._root.count():
             item = self._root.takeAt(0)
             widget = item.widget()
@@ -54,34 +58,43 @@ class SettingsDialog(QDialog):
             self._root.addWidget(banner)
             self._root.addSpacing(10)
 
-        section = make_label("Garmin 账户", "labelSmall", "variant", weight=600)
-        section.setContentsMargins(4, 0, 0, 5)
-        self._root.addWidget(section)
+        panel = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        panel.setProperty("designRole", "settingsPanel")
 
+        account_title = make_label("Garmin 账户", "labelMedium", "variant", weight=600)
+        account_title.setProperty("designRole", "settingsSection")
+        panel.body.addWidget(account_title)
+        panel.body.addSpacing(8)
+
+        account_row = hbox(10)
+        account_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        account_row.addWidget(
+            IconLabel("key", palette.primary, 18), 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        key_col = vbox(1)
+        key_col.addWidget(make_label("Garmin Connect", "titleSmall", size=13, weight=600))
         masked_key = self.controller.masked_api_key() or "—"
-        account = Card(padding=0, margins=(16, 0, 16, 0), spacing=0)
-        account.setProperty("designRole", "settingsAccount")
-        header_row = QWidget()
-        header = QHBoxLayout(header_row)
-        header.setContentsMargins(0, 10, 0, 10)
-        header.setSpacing(10)
-        header.addWidget(IconLabel("key", palette.primary, 18), 0, Qt.AlignmentFlag.AlignVCenter)
-        text_col = vbox(1)
-        text_col.addWidget(make_label("Garmin Connect", "titleSmall", size=13, weight=600))
-        key_label = make_label(masked_key, "bodySmall", "variant", mono=True, selectable=True)
-        text_col.addWidget(key_label)
-        header.addLayout(text_col, 1)
+        key_col.addWidget(
+            make_label(masked_key, "bodySmall", "variant", mono=True, selectable=True)
+        )
+        account_row.addLayout(key_col, 1)
         if state.sync_error is not None:
             status_pill = Pill("同步异常", palette.error_container, palette.on_error_container)
         else:
             status_pill = Pill("已连接", palette.primary_container, palette.on_primary_container)
-        header.addWidget(status_pill, 0, Qt.AlignmentFlag.AlignVCenter)
-        account.body.addWidget(header_row)
-        account.body.addWidget(hline())
+        account_row.addWidget(status_pill, 0, Qt.AlignmentFlag.AlignVCenter)
+        panel.body.addLayout(account_row)
+        panel.body.addSpacing(12)
+        panel.body.addWidget(hline())
+        panel.body.addSpacing(10)
 
         actions_holder = QWidget()
         actions = QHBoxLayout(actions_holder)
-        actions.setContentsMargins(0, 8, 0, 8)
+        actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(8)
         actions.addStretch(1)
         sync_button = Button(
@@ -106,21 +119,19 @@ class SettingsDialog(QDialog):
         )
         disconnect_button.clicked.connect(self._confirm_disconnect)
         actions.addWidget(disconnect_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        account.body.addWidget(actions_holder)
-        self._root.addWidget(account)
+        panel.body.addWidget(actions_holder)
+        panel.body.addSpacing(12)
+        panel.body.addWidget(hline())
+        panel.body.addSpacing(10)
 
-        self._root.addSpacing(14)
-        about_section = make_label("关于", "labelSmall", "variant", weight=600)
-        about_section.setContentsMargins(4, 0, 0, 5)
-        self._root.addWidget(about_section)
+        about_title = make_label("关于", "labelMedium", "variant", weight=600)
+        about_title.setProperty("designRole", "settingsSection")
+        panel.body.addWidget(about_title)
+        panel.body.addSpacing(8)
 
-        about = Card(padding=0, margins=(16, 0, 16, 0), spacing=0)
-        about.setProperty("designRole", "settingsAbout")
-        brand_holder = QWidget()
-        brand_row = QHBoxLayout(brand_holder)
-        brand_row.setContentsMargins(0, 9, 0, 9)
-        brand_row.setSpacing(10)
-        brand_row.addWidget(LogoMark(24), 0, Qt.AlignmentFlag.AlignVCenter)
+        brand_row = hbox(8)
+        brand_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        brand_row.addWidget(LogoMark(22), 0, Qt.AlignmentFlag.AlignVCenter)
         brand_row.addWidget(
             make_label("健康", "bodyMedium", weight=600), 0, Qt.AlignmentFlag.AlignVCenter
         )
@@ -130,11 +141,10 @@ class SettingsDialog(QDialog):
             0,
             Qt.AlignmentFlag.AlignVCenter,
         )
-        about.body.addWidget(brand_holder)
-        about.body.addWidget(hline())
-        disclaimer_holder = QWidget()
+        panel.body.addLayout(brand_row)
+        panel.body.addSpacing(8)
+
         disclaimer = hbox(6)
-        disclaimer.setContentsMargins(0, 8, 0, 8)
         disclaimer.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         disclaimer.addWidget(
             IconLabel("info", palette.on_surface_variant, 14), 0, Qt.AlignmentFlag.AlignVCenter
@@ -142,10 +152,9 @@ class SettingsDialog(QDialog):
         disclaimer.addWidget(
             make_label("与 Garmin 无关联，不构成医疗建议。", "bodySmall", "variant", wrap=True), 1
         )
-        disclaimer_holder.setLayout(disclaimer)
-        about.body.addWidget(disclaimer_holder)
-        self._root.addWidget(about)
+        panel.body.addLayout(disclaimer)
 
+        self._root.addWidget(panel)
         self.adjustSize()
 
     @staticmethod

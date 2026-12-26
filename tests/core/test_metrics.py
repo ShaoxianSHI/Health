@@ -19,7 +19,7 @@ from health.core.metrics import (
     steps_detail_stats,
     weekly_intensity_minutes,
 )
-from health.ui.pages.activity_detail import (
+from health.ui.pages.activity_view import (
     build_data_groups,
     build_training_groups,
     zone_range_label,

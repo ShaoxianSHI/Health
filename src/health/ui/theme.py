@@ -300,6 +300,10 @@ def build_stylesheet(p: Palette) -> str:
     QFrame#card[error="true"] {{
         border: 1px solid {p.error.name()};
     }}
+    QFrame#card[selected="true"] {{
+        background: {p.primary_container.name()};
+        border: 1px solid {p.primary.name()};
+    }}
     QFrame#listRow {{
         background: transparent;
         border: 1px solid transparent;
