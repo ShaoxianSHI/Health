@@ -59,7 +59,7 @@ def _click(widget) -> None:  # type: ignore[no-untyped-def]
 
 
 def _toolbar_title(window) -> str:  # type: ignore[no-untyped-def]
-    return window.toolbar.title_label.text()
+    return window.windowTitle().strip()
 
 
 def _card(widget, role: str) -> Card:  # type: ignore[no-untyped-def]
@@ -103,9 +103,10 @@ def test_workspace_day_overview_shows_sidebar_kpis_and_detail(make_window) -> No
     window, controller, _repo = make_window(FakeRepository(make_snapshot()))
     page = window._page
     assert isinstance(page, WorkspacePage)
-    assert _toolbar_title(window) == "健康"
-    assert window.toolbar.subtitle_label.text() == "Garmin 健康数据"
-    assert window.toolbar.brand.isVisible() is True
+    assert _toolbar_title(window) == ""
+    assert not hasattr(window.toolbar, "title_label")
+    assert not hasattr(window.toolbar, "subtitle_label")
+    assert not hasattr(window.toolbar, "brand")
     assert not isinstance(page, ScrollPage)
     assert [sa for sa in page.findChildren(QScrollArea) if sa.isVisible()] == []
 
@@ -223,7 +224,7 @@ def test_kpi_click_switches_same_detail_panel_without_navigation(make_window, se
     page = window._page
     assert isinstance(page, WorkspacePage)
     assert controller.state.open_metric == MetricKind.SLEEP
-    assert _toolbar_title(window) == "健康"
+    assert _toolbar_title(window) == ""
     assert _kpi(page, MetricKind.SLEEP).property("selected") is True
     assert _kpi(page, MetricKind.STEPS).property("selected") is False
     panel = _card(page, "detailPanel")
@@ -329,7 +330,7 @@ def test_kpi_click_switches_same_detail_panel_without_navigation(make_window, se
         assert isinstance(page, WorkspacePage)
         assert controller.state.open_metric == kind
         assert _kpi(page, kind).property("selected") is True
-        assert _toolbar_title(window) == "健康"
+        assert _toolbar_title(window) == ""
         panel = _card(page, "detailPanel")
         titles = _texts(panel)
         assert metric_title(kind) in titles
@@ -643,7 +644,7 @@ def test_settings_dialog_actions_replace_key_and_disconnect(
     controller.open_settings()
     settle()
     assert isinstance(window._page, WorkspacePage)
-    assert _toolbar_title(window) == "健康"
+    assert _toolbar_title(window) == ""
     dialog = window._settings_dialog
     assert isinstance(dialog, SettingsDialog)
     assert dialog.isVisible() is True
@@ -700,7 +701,7 @@ def test_settings_dialog_shows_sync_error_and_escape_closes(make_window, settle)
     assert controller.state.show_settings is False
     assert window._settings_dialog is None
     assert isinstance(window._page, WorkspacePage)
-    assert _toolbar_title(window) == "健康"
+    assert _toolbar_title(window) == ""
 
 
 # ---------------------------------------------------------------------------
@@ -894,10 +895,16 @@ def test_toolbar_uses_garmin_icon_and_exposes_desktop_menus(make_window, settle)
     repo = FakeRepository(make_snapshot())
     window, controller, _repo = make_window(repo)
     toolbar = window.toolbar
-    assert toolbar.title_label.text() == "健康"
-    assert toolbar.subtitle_label.text() == "Garmin 健康数据"
-    assert toolbar.brand.isVisible() is True
+    assert window.windowTitle().strip() == ""
+    assert not hasattr(toolbar, "title_label")
+    assert not hasattr(toolbar, "subtitle_label")
+    assert not hasattr(toolbar, "brand")
     assert not hasattr(toolbar, "back_button")
+    assert window._title_toolbar.isVisible() is True
+    assert window._title_toolbar.objectName() == "titleToolbar"
+    assert window._title_toolbar.height() == 40
+    assert window.unifiedTitleAndToolBarOnMac() is True
+    assert toolbar.isVisible() is True
     assert toolbar.garmin_button.toolTip() == "打开 Garmin Connect"
     assert toolbar.garmin_button._image is not None
     assert launchers.garmin_connect_pixmap().isNull() is False
@@ -932,13 +939,13 @@ def test_toolbar_uses_garmin_icon_and_exposes_desktop_menus(make_window, settle)
     dialog = window._settings_dialog
     assert isinstance(dialog, SettingsDialog)
     assert dialog.isVisible()
-    assert toolbar.title_label.text() == "健康"
+    assert window.windowTitle().strip() == ""
     assert isinstance(window._page, WorkspacePage)
     window._escape_shortcut.activated.emit()
     settle()
     assert controller.state.show_settings is False
     assert window._settings_dialog is None
-    assert toolbar.title_label.text() == "健康"
+    assert window.windowTitle().strip() == ""
 
     assert window._sync_action.shortcut() == QKeySequence("Ctrl+R")
     assert window._settings_action.shortcut() == QKeySequence.StandardKey.Preferences

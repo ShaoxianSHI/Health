@@ -36,9 +36,9 @@ from health.core.model import ActivityRecord, HealthSnapshot, HeartRateZoneConfi
 from health.ui import launchers
 from health.ui.charts import RoutePreview, SegmentedBar
 from health.ui.design import (
+    ACTIVITY_SPLIT_LEFT,
+    ACTIVITY_SPLIT_RIGHT,
     CARD_PADDING,
-    DETAIL_SPLIT_LEFT,
-    DETAIL_SPLIT_RIGHT,
     GUTTER,
     MAIN_HEADER_HEIGHT,
 )
@@ -641,9 +641,9 @@ def _dense_panel(
     body = QHBoxLayout()
     body.setContentsMargins(0, 0, 0, 0)
     body.setSpacing(0)
-    body.addWidget(left_scroll, DETAIL_SPLIT_LEFT)
+    body.addWidget(left_scroll, ACTIVITY_SPLIT_LEFT)
     body.addWidget(_vdivider())
-    body.addWidget(right_scroll, DETAIL_SPLIT_RIGHT)
+    body.addWidget(right_scroll, ACTIVITY_SPLIT_RIGHT)
     panel.body.addLayout(body)
     return panel
 
@@ -708,7 +708,7 @@ def _cover_panel(activity: ActivityRecord, groups: list[MetricGroup], imperial: 
     hero_block.setAccessibleName(f"{primary_label} {primary_value} {primary_unit or ''}".strip())
 
     if remaining:
-        panel.body.addWidget(hero_block, DETAIL_SPLIT_LEFT)
+        panel.body.addWidget(hero_block, ACTIVITY_SPLIT_LEFT)
         panel.body.addWidget(_vdivider())
         right = QWidget()
         right_col = QVBoxLayout(right)
@@ -735,7 +735,7 @@ def _cover_panel(activity: ActivityRecord, groups: list[MetricGroup], imperial: 
             fact_col.addLayout(value_row)
             fact_block.setAccessibleName(f"{label_text} {value_text} {unit_text}".strip())
             right_col.addWidget(fact_block, 1)
-        panel.body.addWidget(right, DETAIL_SPLIT_RIGHT)
+        panel.body.addWidget(right, ACTIVITY_SPLIT_RIGHT)
     else:
         panel.body.addWidget(hero_block, 1)
     return panel

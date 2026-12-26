@@ -5,6 +5,8 @@
 
 - 左侧 288px 侧栏：月历 + 当天运动 + 本月小结（由日历驱动整页内容）
 - 右侧主工作区：页头（日期 / 前一天 / 后一天 / 今天）→ 5×2 指标卡 → 所选指标详情面板
+- 顶部不再有单独的品牌栏：同步 / Garmin / 设置控件通过统一工具栏放在 macOS 标题栏，
+  与红绿灯同一排（40px）
 - 所有指标卡的行为一致：点击只是切换下方详情面板，不跳转页面
 - 运动详情作为主工作区的二级视图（含返回），共享同一个侧栏
 
@@ -28,7 +30,7 @@ MIN_WINDOW_WIDTH = 1120
 MIN_WINDOW_HEIGHT = 800
 
 #: 顶栏、页面外边距与统一间距。
-TOPBAR_HEIGHT = 56
+TOPBAR_HEIGHT = 40
 PAGE_MARGIN_X = 16
 PAGE_MARGIN_Y = 16
 GUTTER = 16
@@ -42,9 +44,13 @@ MAIN_HEADER_HEIGHT = 40
 KPI_COLUMNS = 5
 KPI_CARD_HEIGHT = 128
 
-#: 详情面板左右分栏（58 : 42）。
+#: 指标详情面板左右分栏（58 : 42）。
 DETAIL_SPLIT_LEFT = 58
 DETAIL_SPLIT_RIGHT = 42
+
+#: 运动详情左右两栏等宽（50 : 50）。
+ACTIVITY_SPLIT_LEFT = 50
+ACTIVITY_SPLIT_RIGHT = 50
 
 #: 设置对话框。
 SETTINGS_WIDTH = 640
@@ -59,6 +65,8 @@ FONT_BODY = 13
 FONT_META = 11
 
 __all__ = [
+    "ACTIVITY_SPLIT_LEFT",
+    "ACTIVITY_SPLIT_RIGHT",
     "CARD_PADDING",
     "DEFAULT_WINDOW_HEIGHT",
     "DEFAULT_WINDOW_WIDTH",

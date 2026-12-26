@@ -21,6 +21,8 @@ from PySide6.QtWidgets import QLabel, QScrollArea, QWidget
 from health.core.metrics import MetricKind
 from health.ui.charts import Sparkline, TrendBarChart
 from health.ui.design import (
+    ACTIVITY_SPLIT_LEFT,
+    ACTIVITY_SPLIT_RIGHT,
     CARD_PADDING,
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
@@ -211,6 +213,7 @@ def test_design_tokens_sit_on_8pt_grid_and_type_hierarchy() -> None:
     assert KPI_COLUMNS == 5
     assert len(KPI_ORDER) == 10 == 2 * KPI_COLUMNS
     assert DETAIL_SPLIT_LEFT + DETAIL_SPLIT_RIGHT == 100
+    assert ACTIVITY_SPLIT_LEFT == ACTIVITY_SPLIT_RIGHT == 50
     # 层级：页头与 KPI 数值同级且明显大于卡片标题，随后逐级递减。
     assert FONT_PAGE_TITLE == FONT_KPI_VALUE
     assert FONT_PAGE_TITLE >= 1.5 * FONT_CARD_TITLE
@@ -558,7 +561,7 @@ def test_activity_detail_reuses_main_area_with_single_panel(make_window, settle)
     assert left_rect.x() == panel_rect.x() + 1
     assert right_rect.x() + right_rect.width() == panel_rect.x() + panel_rect.width() - 1
     left_ratio = left_rect.width() / (left_rect.width() + right_rect.width())
-    expected = DETAIL_SPLIT_LEFT / (DETAIL_SPLIT_LEFT + DETAIL_SPLIT_RIGHT)
+    expected = ACTIVITY_SPLIT_LEFT / (ACTIVITY_SPLIT_LEFT + ACTIVITY_SPLIT_RIGHT)
     assert abs(left_ratio - expected) <= 0.03
     _assert_card_filled(panel, min_width=0.80, min_height=0.70, inset=1)
 

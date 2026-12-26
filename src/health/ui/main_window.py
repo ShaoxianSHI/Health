@@ -14,11 +14,11 @@ from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
-    QFrame,
     QMainWindow,
     QMessageBox,
     QSizePolicy,
     QStackedWidget,
+    QToolBar,
     QVBoxLayout,
     QWidget,
 )
@@ -41,33 +41,27 @@ from health.ui.pages.settings import SettingsDialog
 from health.ui.pages.status import FatalErrorPage, LoadingPage
 from health.ui.pages.workspace import WorkspacePage
 from health.ui.theme import current_palette, theme_notifier
-from health.ui.widgets import IconButton, LogoMark, Spinner, hbox, make_label
+from health.ui.widgets import IconButton, Spinner, hbox, make_label
 
 _LOGGER = logging.getLogger(__name__)
 
 
-class TopToolbar(QFrame):
-    """固定顶栏：品牌 / 标题 + 同步状态、刷新、Garmin、设置。"""
+class TopToolbar(QWidget):
+    """标题栏右侧控件：同步状态、失败重试、刷新、Garmin Connect、设置。
+
+    不再包含品牌图标 / 「健康」/ 副标题；这些控件通过 QToolBar 放进原生标题栏，
+    与 macOS 红绿灯同一排（``setUnifiedTitleAndToolBarOnMac(True)``）。
+    """
 
     def __init__(self, controller: HealthController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._controller = controller
-        self.setObjectName("toolbar")
-        self.setFixedHeight(TOPBAR_HEIGHT)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setObjectName("topControls")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         palette = current_palette()
-        row = hbox(0, (16, 0, 14, 0))
+        row = hbox(0, (8, 0, 12, 0))
         row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         self.setLayout(row)
-
-        self.brand = LogoMark(22)
-        row.addWidget(self.brand, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addSpacing(8)
-        self.title_label = make_label("健康", "titleLarge", size=17, weight=600)
-        row.addWidget(self.title_label, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addSpacing(8)
-        self.subtitle_label = make_label("Garmin 健康数据", "bodySmall", "variant")
-        row.addWidget(self.subtitle_label, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addStretch(1)
 
         self.status_spinner = Spinner(13, palette.primary, stroke=1.8)
@@ -78,28 +72,28 @@ class TopToolbar(QFrame):
         row.addSpacing(6)
 
         self.error_retry = IconButton(
-            "cloud_off", "同步失败，点按重试", size=30, icon_size=17, color=palette.error
+            "cloud_off", "同步失败，点按重试", size=28, icon_size=16, color=palette.error
         )
         self.error_retry.clicked.connect(controller.retry_last_sync)
         row.addWidget(self.error_retry, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        self.refresh_button = IconButton("refresh", "立即同步", size=30, icon_size=17)
+        self.refresh_button = IconButton("refresh", "立即同步", size=28, icon_size=16)
         self.refresh_button.clicked.connect(controller.refresh)
         row.addWidget(self.refresh_button, 0, Qt.AlignmentFlag.AlignVCenter)
 
         garmin_pixmap = launchers.garmin_connect_pixmap()
         if not garmin_pixmap.isNull():
             self.garmin_button = IconButton(
-                "", "打开 Garmin Connect", size=30, icon_size=19, image=garmin_pixmap
+                "", "打开 Garmin Connect", size=28, icon_size=18, image=garmin_pixmap
             )
         else:
             self.garmin_button = IconButton(
-                "open_in_new", "打开 Garmin Connect", size=30, icon_size=17
+                "open_in_new", "打开 Garmin Connect", size=28, icon_size=16
             )
         self.garmin_button.clicked.connect(self._open_garmin)
         row.addWidget(self.garmin_button, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        self.settings_button = IconButton("settings", "设置", size=30, icon_size=17)
+        self.settings_button = IconButton("settings", "设置", size=28, icon_size=16)
         self.settings_button.clicked.connect(controller.open_settings)
         row.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -150,19 +144,38 @@ class MainWindow(QMainWindow):
         self._page: WorkspacePage | None = None
         self._settings_dialog: SettingsDialog | None = None
 
-        self.setWindowTitle("健康")
+        # 原生标题栏与工具栏合并：红绿灯在左，我们的同步 / Garmin / 设置控件在右同一排。
+        # 标题文本留空，避免标题栏再出现「健康」。
+        self.setWindowTitle(" ")
         self.setMinimumSize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
         self.resize(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
 
+        self._title_toolbar = QToolBar(self)
+        self._title_toolbar.setObjectName("titleToolbar")
+        self._title_toolbar.setMovable(False)
+        self._title_toolbar.setFloatable(False)
+        self._title_toolbar.setFixedHeight(TOPBAR_HEIGHT)
+        self._title_toolbar.setContentsMargins(0, 0, 0, 0)
+        self._title_toolbar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self._title_toolbar)
+        self.setUnifiedTitleAndToolBarOnMac(True)
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._title_toolbar.addWidget(spacer)
+        self.toolbar = TopToolbar(controller)
+        self._toolbar_action = self._title_toolbar.addWidget(self.toolbar)
+
         self.root_stack = QStackedWidget()
+        self.root_stack.setObjectName("appRoot")
+        self.root_stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setCentralWidget(self.root_stack)
 
         self.shell = QWidget()
+        self.shell.setObjectName("appShell")
+        self.shell.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.shell_layout = QVBoxLayout(self.shell)
         self.shell_layout.setContentsMargins(0, 0, 0, 0)
         self.shell_layout.setSpacing(0)
-        self.toolbar = TopToolbar(controller)
-        self.shell_layout.addWidget(self.toolbar)
         self.content_stack = QStackedWidget()
         self.shell_layout.addWidget(self.content_stack, 1)
         self.root_stack.addWidget(self.shell)
@@ -285,8 +298,10 @@ class MainWindow(QMainWindow):
             return
         if state.stage != Stage.READY:
             self._close_settings_dialog()
+            self._title_toolbar.setVisible(False)
             self._show_stage(state)
             return
+        self._title_toolbar.setVisible(True)
         if self._stage_widget is not None:
             self.root_stack.setCurrentIndex(0)
             old_stage = self._stage_widget
@@ -375,9 +390,9 @@ class MainWindow(QMainWindow):
         if self._closed:
             return
         old_toolbar = self.toolbar
+        self._title_toolbar.removeAction(self._toolbar_action)
         self.toolbar = TopToolbar(self.controller)
-        self.shell_layout.insertWidget(0, self.toolbar)
-        self.shell_layout.removeWidget(old_toolbar)
+        self._toolbar_action = self._title_toolbar.addWidget(self.toolbar)
         old_toolbar.hide()
         old_toolbar.deleteLater()
         self._close_settings_dialog()

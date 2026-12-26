@@ -285,6 +285,23 @@ def build_stylesheet(p: Palette) -> str:
         border: none;
         border-bottom: 1px solid {p.outline_variant.name()};
     }}
+    QMainWindow {{
+        background: {p.background.name()};
+    }}
+    QToolBar#titleToolbar {{
+        background: {p.background.name()};
+        border: none;
+        spacing: 0;
+        padding: 0;
+        margin: 0;
+    }}
+    QToolBar#titleToolbar::separator {{
+        width: 0;
+        height: 0;
+    }}
+    QStackedWidget#appRoot, QWidget#appShell, QWidget#workspaceRoot {{
+        background: {p.background.name()};
+    }}
     QFrame#card[clickable="true"][hovered="true"] {{
         border: 1px solid {p.outline.name()};
     }}

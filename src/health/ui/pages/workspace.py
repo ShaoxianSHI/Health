@@ -378,6 +378,8 @@ class WorkspacePage(FixedPage):
         visible_month = state.visible_month or YearMonth.from_date(selected_date)
 
         outer = QWidget()
+        outer.setObjectName("workspaceRoot")
+        outer.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QHBoxLayout(outer)
         layout.setContentsMargins(PAGE_MARGIN_X, PAGE_MARGIN_Y, PAGE_MARGIN_X, PAGE_MARGIN_Y)
         layout.setSpacing(GUTTER)
