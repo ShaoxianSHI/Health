@@ -11,14 +11,13 @@ import logging
 from datetime import timedelta
 
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
     QMessageBox,
     QSizePolicy,
     QStackedWidget,
-    QToolBar,
     QVBoxLayout,
     QWidget,
 )
@@ -40,10 +39,14 @@ from health.ui.pages.onboarding import OnboardingPage
 from health.ui.pages.settings import SettingsDialog
 from health.ui.pages.status import FatalErrorPage, LoadingPage
 from health.ui.pages.workspace import WorkspacePage
-from health.ui.theme import current_palette, theme_notifier
+from health.ui.theme import current_palette, theme_notifier, unify_title_bar
 from health.ui.widgets import IconButton, Spinner, hbox, make_label
 
 _LOGGER = logging.getLogger(__name__)
+
+#: macOS 原生标题栏安全区高度（点）；标题栏行实际高度 = max(安全区 + 额外间距, 28)。
+_TITLEBAR_SAFE_HEIGHT = 28
+_TITLEBAR_EXTRA_PADDING = TOPBAR_HEIGHT - _TITLEBAR_SAFE_HEIGHT
 
 
 class TopToolbar(QWidget):
@@ -144,26 +147,19 @@ class MainWindow(QMainWindow):
         self._page: WorkspacePage | None = None
         self._settings_dialog: SettingsDialog | None = None
 
-        # 原生标题栏与工具栏合并：红绿灯在左，我们的同步 / Garmin / 设置控件在右同一排。
-        # 标题文本留空，避免标题栏再出现「健康」。
-        self.setWindowTitle(" ")
+        # 仿 Gallery：把客户区扩展到原生标题栏之下、去掉系统标题栏材质（保留原生红绿灯），
+        # 窗口自己绘制整块底色，于是红绿灯那一行与下方页面颜色完全一致。
+        self.setWindowTitle("健康")
         self.setMinimumSize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
         self.resize(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
+        self._owns_title_bar = unify_title_bar(self)
+        if self._owns_title_bar:
+            # 标题文字由窗口自己决定（这里不显示文字），否则系统那份会出现在红绿灯旁边。
+            self.setWindowTitle("")
 
-        self._title_toolbar = QToolBar(self)
-        self._title_toolbar.setObjectName("titleToolbar")
-        self._title_toolbar.setMovable(False)
-        self._title_toolbar.setFloatable(False)
-        self._title_toolbar.setFixedHeight(TOPBAR_HEIGHT)
-        self._title_toolbar.setContentsMargins(0, 0, 0, 0)
-        self._title_toolbar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self._title_toolbar)
-        self.setUnifiedTitleAndToolBarOnMac(True)
-        spacer = QWidget()
-        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self._title_toolbar.addWidget(spacer)
-        self.toolbar = TopToolbar(controller)
-        self._toolbar_action = self._title_toolbar.addWidget(self.toolbar)
+        # 标题栏右侧控件是 MainWindow 的直接子控件：手动摆在窗口顶边（红绿灯同一排），
+        # 内容区通过 shell 顶部边距让出这一行。
+        self.toolbar = TopToolbar(controller, self)
 
         self.root_stack = QStackedWidget()
         self.root_stack.setObjectName("appRoot")
@@ -187,6 +183,38 @@ class MainWindow(QMainWindow):
         controller.state_changed.connect(self._on_state_changed)
         theme_notifier.changed.connect(self._on_theme_changed)
         self._on_state_changed(controller.state)
+
+    # ------------------------------------------------------------------ 标题栏与窗口
+
+    def _layout_title_bar(self) -> None:
+        """把右侧控件摆到窗口顶边标题栏行（与红绿灯同排），并让内容区从该行下方开始。"""
+        if self._closed or not hasattr(self, "shell_layout"):
+            return
+        central = self.centralWidget()
+        top = central.geometry().top() if central is not None else 0
+        title_height = max(top + _TITLEBAR_EXTRA_PADDING, _TITLEBAR_SAFE_HEIGHT)
+        self.shell_layout.setContentsMargins(0, max(0, title_height - top), 0, 0)
+        if hasattr(self, "toolbar") and self.toolbar is not None:
+            self.toolbar.setGeometry(0, 0, self.width(), title_height)
+            visible = self.controller.state.stage == Stage.READY and not self.isFullScreen()
+            self.toolbar.setVisible(visible)
+            if visible:
+                self.toolbar.raise_()
+
+    def resizeEvent(self, event) -> None:  # type: ignore[no-untyped-def]  # noqa: N802
+        super().resizeEvent(event)
+        self._layout_title_bar()
+
+    def showEvent(self, event) -> None:  # type: ignore[no-untyped-def]  # noqa: N802
+        super().showEvent(event)
+        self._layout_title_bar()
+        QTimer.singleShot(0, self._layout_title_bar)
+
+    def paintEvent(self, event) -> None:  # type: ignore[no-untyped-def]  # noqa: N802
+        # 整窗（含标题栏那一段）统一用页面背景色，避免系统标题栏材质与内容底色不一致。
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), current_palette().background)
+        painter.end()
 
     # ------------------------------------------------------------------ 菜单与快捷键
 
@@ -298,10 +326,9 @@ class MainWindow(QMainWindow):
             return
         if state.stage != Stage.READY:
             self._close_settings_dialog()
-            self._title_toolbar.setVisible(False)
             self._show_stage(state)
+            self._layout_title_bar()
             return
-        self._title_toolbar.setVisible(True)
         if self._stage_widget is not None:
             self.root_stack.setCurrentIndex(0)
             old_stage = self._stage_widget
@@ -315,6 +342,7 @@ class MainWindow(QMainWindow):
         self.toolbar.update_for(state)
         self._show_workspace(state)
         self._sync_settings_dialog(state)
+        self._layout_title_bar()
         if not getattr(self, "_initial_focus_cleared", False):
             self._initial_focus_cleared = True
             QTimer.singleShot(0, self._clear_initial_toolbar_focus)
@@ -390,9 +418,7 @@ class MainWindow(QMainWindow):
         if self._closed:
             return
         old_toolbar = self.toolbar
-        self._title_toolbar.removeAction(self._toolbar_action)
-        self.toolbar = TopToolbar(self.controller)
-        self._toolbar_action = self._title_toolbar.addWidget(self.toolbar)
+        self.toolbar = TopToolbar(self.controller, self)
         old_toolbar.hide()
         old_toolbar.deleteLater()
         self._close_settings_dialog()
@@ -410,6 +436,8 @@ class MainWindow(QMainWindow):
             self._stage_widget = None
             self._stage_key = None
         self._on_state_changed(self.controller.state)
+        self._layout_title_bar()
+        self.update()
 
     def _clear_initial_toolbar_focus(self) -> None:
         if self._closed:
@@ -421,6 +449,8 @@ class MainWindow(QMainWindow):
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             self.controller.on_app_foreground()
+        elif event.type() == QEvent.Type.WindowStateChange:
+            QTimer.singleShot(0, self._layout_title_bar)
         super().changeEvent(event)
 
     def closeEvent(self, event) -> None:  # type: ignore[no-untyped-def]  # noqa: N802

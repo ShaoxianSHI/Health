@@ -71,7 +71,8 @@ def run(argv: Sequence[str] | None = None, *, base_dir: Path | None = None) -> i
     from health.ui.main_window import MainWindow
 
     window = MainWindow(controller)
-    window.show()
+    # 默认占满可用桌面（macOS 的 zoom：菜单栏与 Dock 都保留），不是隐藏 Dock 与菜单栏的全屏。
+    window.showMaximized()
     window.raise_()
     controller.start()
     _LOGGER.info("健康桌面端已启动，数据目录：%s", paths.app_state_dir(base=base_dir))

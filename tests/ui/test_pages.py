@@ -880,6 +880,17 @@ def test_dark_theme_palette_values(qt_app) -> None:
     assert light.primary.name() == "#007aff"
 
 
+def test_window_fills_work_area_by_default_without_fullscreen(make_window, settle) -> None:
+    window, controller, _repo = make_window(FakeRepository(make_snapshot()), start=False)
+    window.showMaximized()
+    settle()
+    assert window.isMaximized() is True
+    assert window.isFullScreen() is False
+    controller.start()
+    settle()
+    assert isinstance(window._page, WorkspacePage)
+
+
 def test_main_window_without_start_shows_loading(make_window) -> None:
     window, controller, _repo = make_window(
         FakeRepository(snapshot=None, has_key=False), start=False
@@ -900,11 +911,20 @@ def test_toolbar_uses_garmin_icon_and_exposes_desktop_menus(make_window, settle)
     assert not hasattr(toolbar, "subtitle_label")
     assert not hasattr(toolbar, "brand")
     assert not hasattr(toolbar, "back_button")
-    assert window._title_toolbar.isVisible() is True
-    assert window._title_toolbar.objectName() == "titleToolbar"
-    assert window._title_toolbar.height() == 40
-    assert window.unifiedTitleAndToolBarOnMac() is True
+    # 仿 Gallery：客户区扩展到标题栏下（保留原生红绿灯），窗口自绘标题栏行底色；
+    # 右侧控件是 MainWindow 的直接子控件，摆在窗口顶边与红绿灯同一排，内容区让出这一行。
+    central = window.centralWidget()
+    top = central.geometry().top()
+    title_height = max(top + (40 - 28), 28)
+    assert toolbar.parentWidget() is window
     assert toolbar.isVisible() is True
+    assert toolbar.objectName() == "topControls"
+    assert toolbar.y() == 0
+    assert toolbar.width() == window.width()
+    assert toolbar.height() == title_height
+    assert bool(window.windowFlags() & Qt.WindowType.ExpandedClientAreaHint)
+    assert bool(window.windowFlags() & Qt.WindowType.NoTitleBarBackgroundHint)
+    assert window._page.mapTo(window, QPoint(0, 0)).y() == title_height
     assert toolbar.garmin_button.toolTip() == "打开 Garmin Connect"
     assert toolbar.garmin_button._image is not None
     assert launchers.garmin_connect_pixmap().isNull() is False

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sys
 from dataclasses import dataclass
 from typing import Final
 
@@ -288,17 +289,6 @@ def build_stylesheet(p: Palette) -> str:
     QMainWindow {{
         background: {p.background.name()};
     }}
-    QToolBar#titleToolbar {{
-        background: {p.background.name()};
-        border: none;
-        spacing: 0;
-        padding: 0;
-        margin: 0;
-    }}
-    QToolBar#titleToolbar::separator {{
-        width: 0;
-        height: 0;
-    }}
     QStackedWidget#appRoot, QWidget#appShell, QWidget#workspaceRoot {{
         background: {p.background.name()};
     }}
@@ -469,6 +459,22 @@ def apply_theme(app: QApplication, mode: str | None = None) -> Palette:
     return palette
 
 
+def unify_title_bar(window) -> bool:  # type: ignore[no-untyped-def]
+    """让标题栏那一段也使用窗口自己的底色（仿 Gallery ``unify_title_bar``）。
+
+    仅在 macOS 上：``ExpandedClientAreaHint`` 把客户区扩到标题栏底下（保留原生红绿灯），
+    ``NoTitleBarBackgroundHint`` 去掉系统标题栏半透明材质；窗口自己绘制整块底色，于是
+    标题栏那一行与下方页面颜色完全一致。返回是否由窗口自绘标题栏区域。
+    """
+    if sys.platform != "darwin":
+        return False
+    flags = window.windowFlags()
+    window.setWindowFlags(
+        flags | Qt.WindowType.ExpandedClientAreaHint | Qt.WindowType.NoTitleBarBackgroundHint
+    )
+    return True
+
+
 def reset_theme_state() -> None:
     """测试用：清空缓存的调色板与覆盖。"""
     global _active, _override
@@ -507,6 +513,7 @@ __all__ = [
     "icon_font",
     "reset_theme_state",
     "theme_notifier",
+    "unify_title_bar",
 ]
 
 from health.core.metrics import MetricKind as _MetricKind  # noqa: E402
