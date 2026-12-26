@@ -24,12 +24,43 @@ def centered_page(
     row.addStretch(1)
     inner = QWidget()
     inner.setMaximumWidth(max_width)
-    inner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    inner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
     column = vbox(0, (pad_x, pad_top, pad_x, pad_bottom))
     inner.setLayout(column)
     row.addWidget(inner, 100)
     row.addStretch(1)
     return outer, column
+
+
+class FixedPage(QWidget):
+    """不滚动的整页：内容撑满可用高度；长列表由页面内部的局部滚动区承担。"""
+
+    def __init__(self, controller: HealthController, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.controller = controller
+        self._rendered = False
+        self._page_layout = QVBoxLayout(self)
+        self._page_layout.setContentsMargins(0, 0, 0, 0)
+        self._page_layout.setSpacing(0)
+
+    def render(self, state: HealthUiState) -> None:
+        self.before_render()
+        content = self.build(state)
+        old_item = self._page_layout.takeAt(0) if self._page_layout.count() else None
+        self._page_layout.addWidget(content)
+        if old_item is not None:
+            old = old_item.widget()
+            if old is not None:
+                # 旧内容延后删除：点击事件栈里不能同步析构触发点击的控件。
+                old.hide()
+                old.deleteLater()
+        self._rendered = True
+
+    def before_render(self) -> None:
+        """重建前的钩子（子类可用于记录局部滚动位置等）。"""
+
+    def build(self, state: HealthUiState) -> QWidget:  # pragma: no cover - 抽象
+        raise NotImplementedError
 
 
 class ScrollPage(QWidget):
@@ -75,4 +106,4 @@ def error_banner_if_needed(
     return SyncErrorBanner(state.sync_error, controller.retry_last_sync)
 
 
-__all__ = ["ScrollPage", "centered_page", "error_banner_if_needed"]
+__all__ = ["FixedPage", "ScrollPage", "centered_page", "error_banner_if_needed"]

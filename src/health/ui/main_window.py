@@ -3,7 +3,7 @@
 根阶段（加载 / 引导 / 致命错误）占满窗口；就绪后外壳为：
     ┌ 顶栏（品牌 · 标题 · 日期 · 同步状态 · 操作图标） ┐
     ├────────────────────────────────────────────────────┤
-    │ 统一总览页（指标详情 / 运动详情 / 设置作为覆盖层）  │
+    │ 统一总览页（丰富指标 / 运动详情为覆盖层；设置是模态对话框）│
     └────────────────────────────────────────────────────┘
 """
 
@@ -28,14 +28,14 @@ from PySide6.QtWidgets import (
 from health import __version__
 from health.controller import HealthController, HealthUiState, Stage
 from health.core.format import format_date_with_weekday, format_sync_time
-from health.core.metrics import MetricKind, metric_icon_name, metric_title
+from health.core.metrics import RICH_METRICS, MetricKind, metric_icon_name, metric_title
 from health.ui import launchers
 from health.ui.pages.activity_detail import ActivityDetailPage
 from health.ui.pages.base import ScrollPage
 from health.ui.pages.dashboard import DashboardPage
 from health.ui.pages.metric_detail import MetricDetailPage
 from health.ui.pages.onboarding import OnboardingPage
-from health.ui.pages.settings import SettingsPage
+from health.ui.pages.settings import SettingsDialog
 from health.ui.pages.status import FatalErrorPage, LoadingPage
 from health.ui.theme import METRIC_COLORS, current_palette, theme_notifier
 from health.ui.widgets import IconButton, IconLabel, LogoMark, Spinner, hbox, make_label
@@ -133,7 +133,7 @@ class TopToolbar(QFrame):
         show_actions = not overlay
         self.brand.setVisible(not overlay)
         self.back_button.setVisible(overlay)
-        self.back_button.set_icon("close" if kind == "settings" else "arrow_back")
+        self.back_button.set_icon("arrow_back")
         self.icon.setVisible(False)
         self.subtitle_label.setVisible(False)
         self.subtitle_label.setText("")
@@ -148,8 +148,6 @@ class TopToolbar(QFrame):
             self.icon.setVisible(True)
         elif kind == "activity":
             self.title_label.setText("运动详情")
-        else:
-            self.title_label.setText("设置")
 
         # 右侧：同步状态始终显示；操作按钮只在总览页出现。
         self.error_retry.setVisible(state.sync_error is not None)
@@ -192,12 +190,13 @@ class MainWindow(QMainWindow):
         self._closed = False
         self._stage_widget: QWidget | None = None
         self._stage_key: tuple | None = None
-        self._page: ScrollPage | None = None
+        self._page: QWidget | None = None
         self._content_key: tuple | None = None
         self._dashboard: DashboardPage | None = None
+        self._settings_dialog: SettingsDialog | None = None
 
         self.setWindowTitle("健康")
-        self.setMinimumSize(1024, 680)
+        self.setMinimumSize(1024, 760)
         self.resize(1280, 840)
 
         self.root_stack = QStackedWidget()
@@ -294,6 +293,7 @@ class MainWindow(QMainWindow):
         if self._closed:
             return
         if state.stage != Stage.READY:
+            self._close_settings_dialog()
             self._show_stage(state)
             return
         if self._stage_widget is not None:
@@ -309,14 +309,13 @@ class MainWindow(QMainWindow):
         key = self._page_key(state)
         self.toolbar.update_for(state, key)
         self._show_content(key, state)
+        self._sync_settings_dialog(state)
         if not getattr(self, "_initial_focus_cleared", False):
             self._initial_focus_cleared = True
             QTimer.singleShot(0, self._clear_initial_toolbar_focus)
 
     def _page_key(self, state: HealthUiState) -> tuple:
-        if state.show_settings:
-            return ("settings",)
-        if state.open_metric is not None:
+        if state.open_metric is not None and state.open_metric in RICH_METRICS:
             return ("metric", state.open_metric)
         if state.open_activity_id is not None:
             snapshot = state.snapshot
@@ -355,7 +354,7 @@ class MainWindow(QMainWindow):
             self.root_stack.removeWidget(old)
             old.deleteLater()
 
-    def _page_for_key(self, key: tuple) -> ScrollPage:
+    def _page_for_key(self, key: tuple) -> QWidget:
         """统一总览页常驻（保留滚动位置与运动筛选）；覆盖层页面每次新建。"""
         kind = key[0]
         if kind == "dashboard":
@@ -363,11 +362,36 @@ class MainWindow(QMainWindow):
                 self._dashboard = DashboardPage(self.controller)
                 self._dashboard.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             return self._dashboard
-        if kind == "settings":
-            return SettingsPage(self.controller)
         if kind == "metric":
             return MetricDetailPage(self.controller, key[1])
         return ActivityDetailPage(self.controller, key[1])
+
+    def _sync_settings_dialog(self, state: HealthUiState) -> None:
+        """设置是一个紧凑的模态对话框，不占用整页内容区域。"""
+        if state.stage == Stage.READY and state.show_settings:
+            if self._settings_dialog is None:
+                dialog = SettingsDialog(self.controller, self)
+                dialog.finished.connect(self._on_settings_finished)
+                self._settings_dialog = dialog
+            self._settings_dialog.render(state)
+            self._settings_dialog.show()
+            self._settings_dialog.raise_()
+            self._settings_dialog.activateWindow()
+        else:
+            self._close_settings_dialog()
+
+    def _close_settings_dialog(self) -> None:
+        dialog = self._settings_dialog
+        if dialog is None:
+            return
+        self._settings_dialog = None
+        dialog.hide()
+        dialog.close()
+        dialog.deleteLater()
+
+    def _on_settings_finished(self, _result: int) -> None:
+        if self._settings_dialog is not None and self.controller.state.show_settings:
+            self.controller.close_settings()
 
     def _show_content(self, key: tuple, state: HealthUiState) -> None:
         if key == self._content_key and self._page is not None:
@@ -402,6 +426,7 @@ class MainWindow(QMainWindow):
         old_toolbar.hide()
         old_toolbar.deleteLater()
 
+        self._close_settings_dialog()
         while self.content_stack.count():
             page_widget = self.content_stack.widget(0)
             self.content_stack.removeWidget(page_widget)
@@ -434,6 +459,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # type: ignore[no-untyped-def]  # noqa: N802
         self._closed = True
+        self._close_settings_dialog()
         with contextlib.suppress(RuntimeError, TypeError):
             theme_notifier.changed.disconnect(self._on_theme_changed)
         with contextlib.suppress(RuntimeError, TypeError):

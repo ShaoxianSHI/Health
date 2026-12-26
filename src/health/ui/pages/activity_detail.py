@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QSizePolicy, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QSizePolicy, QVBoxLayout, QWidget
 
 from health.controller import HealthController, HealthUiState
 from health.core.format import (
@@ -25,7 +25,7 @@ from health.core.format import (
 from health.core.model import ActivityRecord, HeartRateZoneConfig
 from health.ui import launchers
 from health.ui.charts import RoutePreview, SegmentedBar
-from health.ui.pages.base import ScrollPage, centered_page
+from health.ui.pages.base import FixedPage, centered_page
 from health.ui.theme import (
     BODY_BATTERY,
     HEART,
@@ -46,6 +46,7 @@ from health.ui.widgets import (
     hbox,
     hline,
     make_label,
+    make_scroll_area,
     tinted_pill,
     vbox,
 )
@@ -245,7 +246,12 @@ def zone_range_label(config: HeartRateZoneConfig | None, index: int) -> str | No
     return f"{start}+"
 
 
-class ActivityDetailPage(ScrollPage):
+class ActivityDetailPage(FixedPage):
+    """运动详情：整窗双栏（左：概要 + 运动数据；右：训练与感受 + 心率区间），无整页滚动。
+
+    两列各自是局部滚动区：内容不足时卡片拉伸填满整列，内容过长时只滚动所在列。
+    """
+
     def __init__(
         self, controller: HealthController, activity_id: int, parent: QWidget | None = None
     ) -> None:
@@ -266,9 +272,7 @@ class ActivityDetailPage(ScrollPage):
         if activity is None:
             return QWidget()
         imperial = snapshot.profile.uses_imperial
-        outer, column = centered_page(1240, pad_x=24, pad_top=14, pad_bottom=28)
-        column.addWidget(self._hero_card(activity, imperial))
-        column.addSpacing(12)
+        outer, column = centered_page(1800, pad_x=20, pad_top=12, pad_bottom=14)
 
         data_groups = build_data_groups(activity, imperial)
         training_groups = build_training_groups(activity)
@@ -280,64 +284,45 @@ class ActivityDetailPage(ScrollPage):
         show_zones = activity.has_heart_rate_zones
         zone_config = snapshot.heart_rate_zones_for(activity.type_key) if show_zones else None
 
-        right_cards: list[QWidget] = []
-        if show_training:
-            right_cards.append(self._training_card(activity, training_groups, has_training_effect))
-        if show_zones:
-            right_cards.append(self._zones_card(activity, zone_config))
-
+        # 左列：概要 + 运动数据（数据卡拉伸填满剩余高度）
+        left_widget = QWidget()
+        left_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        left_col = QVBoxLayout(left_widget)
+        left_col.setContentsMargins(0, 0, 0, 0)
+        left_col.setSpacing(12)
+        left_col.addWidget(self._hero_card(activity, imperial))
         if data_groups:
-            data_card = self._metric_section_card("运动数据", data_groups)
-            if right_cards:
-                left_widget = QWidget()
-                left_col = vbox(0)
-                left_widget.setLayout(left_col)
-                left_col.addWidget(data_card)
-                left_col.addStretch(1)
-                right_widget = QWidget()
-                right_col = vbox(12)
-                right_widget.setLayout(right_col)
-                for card in right_cards:
-                    right_col.addWidget(card)
-                right_col.addStretch(1)
-                panes = QHBoxLayout()
-                panes.setContentsMargins(0, 0, 0, 0)
-                panes.setSpacing(12)
-                panes.addWidget(left_widget, 1)
-                panes.addWidget(right_widget, 1)
-                column.addLayout(panes)
-            else:
-                inner = QWidget()
-                inner.setMaximumWidth(820)
-                inner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-                inner_layout = vbox(12)
-                inner.setLayout(inner_layout)
-                inner_layout.addWidget(data_card)
-                centered = QHBoxLayout()
-                centered.setContentsMargins(0, 0, 0, 0)
-                centered.setSpacing(0)
-                centered.addStretch(1)
-                centered.addWidget(inner, 100)
-                centered.addStretch(1)
-                column.addLayout(centered)
-        elif right_cards:
-            inner = QWidget()
-            inner.setMaximumWidth(820)
-            inner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            inner_layout = vbox(14)
-            inner.setLayout(inner_layout)
-            for card in right_cards:
-                inner_layout.addWidget(card)
-            centered = QHBoxLayout()
-            centered.setContentsMargins(0, 0, 0, 0)
-            centered.setSpacing(0)
-            centered.addStretch(1)
-            centered.addWidget(inner, 100)
-            centered.addStretch(1)
-            column.addLayout(centered)
-        column.addStretch(1)
+            left_col.addWidget(self._metric_section_card("运动数据", data_groups), 1)
+        else:
+            left_col.addStretch(1)
+        left_scroll = make_scroll_area()
+        left_scroll.setWidget(left_widget)
 
-        # 若扩展详情 / 轨迹尚未缓存，延后到本轮布局完成后按需补拉。
+        # 右列：训练与感受 + 心率区间
+        right_widget = QWidget()
+        right_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        right_col = QVBoxLayout(right_widget)
+        right_col.setContentsMargins(0, 0, 0, 0)
+        right_col.setSpacing(12)
+        if show_training:
+            right_col.addWidget(
+                self._training_card(activity, training_groups, has_training_effect, spread=True),
+                1,
+            )
+        if show_zones:
+            right_col.addWidget(self._zones_card(activity, zone_config, spread=True), 1)
+        if not show_training and not show_zones:
+            right_col.addStretch(1)
+        right_scroll = make_scroll_area()
+        right_scroll.setWidget(right_widget)
+
+        panes = QHBoxLayout()
+        panes.setContentsMargins(0, 0, 0, 0)
+        panes.setSpacing(12)
+        panes.addWidget(left_scroll, 40)
+        panes.addWidget(right_scroll, 60)
+        column.addLayout(panes, 1)
+
         needs_request = (not activity.detail_loaded) or (
             activity.has_start_coordinates and not activity.route_points
         )
@@ -358,6 +343,7 @@ class ActivityDetailPage(ScrollPage):
             (activity.location_name or "").strip()
         )
         card = Card(padding=14, spacing=0)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
 
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
@@ -386,7 +372,7 @@ class ActivityDetailPage(ScrollPage):
             )
         )
         if activity.is_favorite or activity.is_pr:
-            pill_row = hbox(6, (0, 8, 0, 0))
+            pill_row = hbox(6, (0, 6, 0, 0))
             if activity.is_favorite:
                 pill_row.addWidget(
                     tinted_pill("收藏", INTENSITY, "star_fill"), 0, Qt.AlignmentFlag.AlignVCenter
@@ -405,7 +391,7 @@ class ActivityDetailPage(ScrollPage):
             loc_row = hbox(5)
             loc_row.addWidget(
                 IconLabel(
-                    "place", current_palette().on_surface_variant, 15, accessible_name="地点"
+                    "place", current_palette().on_surface_variant, 14, accessible_name="地点"
                 ),
                 0,
                 Qt.AlignmentFlag.AlignVCenter,
@@ -422,7 +408,7 @@ class ActivityDetailPage(ScrollPage):
             desc_row.setAlignment(Qt.AlignmentFlag.AlignTop)
             desc_row.addWidget(
                 IconLabel(
-                    "notes", current_palette().on_surface_variant, 15, accessible_name="备注"
+                    "notes", current_palette().on_surface_variant, 14, accessible_name="备注"
                 ),
                 0,
                 Qt.AlignmentFlag.AlignTop,
@@ -433,7 +419,7 @@ class ActivityDetailPage(ScrollPage):
             card.body.addLayout(desc_row)
 
         if activity.distance_meters is not None and activity.distance_meters > 1.0:
-            card.body.addSpacing(12)
+            card.body.addSpacing(10)
             distance_row = QHBoxLayout()
             distance_row.setContentsMargins(0, 0, 0, 0)
             distance_row.setSpacing(0)
@@ -446,19 +432,20 @@ class ActivityDetailPage(ScrollPage):
                     2,
                 ),
                 "displaySmall",
+                weight=600,
                 tabular=True,
             )
-            number.setContentsMargins(0, 0, 0, 4)
+            number.setContentsMargins(0, 0, 0, 2)
             distance_row.addWidget(number, 0, Qt.AlignmentFlag.AlignBottom)
             unit_label = make_label("英里" if imperial else "公里", "titleMedium", "variant")
-            unit_label.setContentsMargins(0, 0, 0, 9)
+            unit_label.setContentsMargins(0, 0, 0, 7)
             distance_row.addSpacing(6)
             distance_row.addWidget(unit_label, 0, Qt.AlignmentFlag.AlignBottom)
             distance_row.addStretch(1)
             if activity.route_points:
                 distance_row.addSpacing(12)
                 preview = RoutePreview(activity.route_points, tint)
-                preview.setFixedSize(66, 40)
+                preview.setFixedSize(78, 44)
                 distance_row.addWidget(preview, 0, Qt.AlignmentFlag.AlignBottom)
             card.body.addLayout(distance_row)
         return card
@@ -470,29 +457,37 @@ class ActivityDetailPage(ScrollPage):
                 window if window is not None else button, "健康", "未找到可用的地图应用"
             )
 
-    # ------------------------------------------------------------------ 卡片
+    # ------------------------------------------------------------------ 运动数据卡
 
     def _metric_section_card(self, title: str, groups: list[MetricGroup]) -> Card:
-        card = Card(padding=14, spacing=0)
+        card = Card(padding=0, margins=(14, 12, 14, 12), spacing=0)
         card.body.addWidget(make_label(title, "titleMedium"))
-        card.body.addSpacing(10)
-        card.body.addWidget(self._metric_groups(groups))
+        card.body.addSpacing(8)
+        card.body.addWidget(self._metric_groups(groups, spread=True), 1)
         return card
 
-    def _metric_groups(self, groups: list[MetricGroup]) -> QWidget:
+    def _metric_groups(self, groups: list[MetricGroup], *, spread: bool = False) -> QWidget:
         holder = QWidget()
-        column = vbox(12)
-        for group in groups:
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        if spread:
+            column.addStretch(1)
+        for index, group in enumerate(groups):
             column.addWidget(self._metric_group_block(group))
+            if index != len(groups) - 1:
+                column.addSpacing(14 if spread else 12)
+            if spread:
+                column.addStretch(1)
         holder.setLayout(column)
         return holder
 
     def _metric_group_block(self, group: MetricGroup) -> QWidget:
         holder = QWidget()
-        column = vbox(9)
+        column = vbox(7)
         header = hbox(6)
         header.addWidget(
-            IconLabel(group.icon_name, group.tint, 18), 0, Qt.AlignmentFlag.AlignVCenter
+            IconLabel(group.icon_name, group.tint, 16), 0, Qt.AlignmentFlag.AlignVCenter
         )
         header.addWidget(make_label(group.title, "titleSmall"), 0, Qt.AlignmentFlag.AlignVCenter)
         header.addStretch(1)
@@ -528,7 +523,7 @@ class ActivityDetailPage(ScrollPage):
         value_row.setSpacing(0)
         value_row.setAlignment(Qt.AlignmentFlag.AlignBottom)
         value_row.addWidget(
-            make_label(item.value, "titleLarge", size=19, tabular=True),
+            make_label(item.value, "titleLarge", size=17, weight=600, tabular=True),
             0,
             Qt.AlignmentFlag.AlignBottom,
         )
@@ -543,14 +538,19 @@ class ActivityDetailPage(ScrollPage):
         holder.setAccessibleName(spoken)
         return holder
 
+    # ------------------------------------------------------------------ 训练与感受卡
+
     def _training_card(
         self,
         activity: ActivityRecord,
         groups: list[MetricGroup],
         has_training_effect: bool,
+        *,
+        spread: bool = False,
     ) -> Card:
         tint = activity_color(activity.type_key)
-        card = Card(padding=14, spacing=0)
+        card = Card(padding=0, margins=(14, 12, 14, 12), spacing=0)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         card.body.addWidget(make_label("训练与感受", "titleMedium"))
         if has_training_effect:
             card.body.addSpacing(10)
@@ -567,15 +567,7 @@ class ActivityDetailPage(ScrollPage):
             else:
                 description = "暂无数据"
             anaerobic = activity.anaerobic_training_effect
-            gauges.addWidget(
-                self._training_gauge(
-                    "有氧",
-                    aerobic,
-                    description,
-                    tint,
-                ),
-                1,
-            )
+            gauges.addWidget(self._training_gauge("有氧", aerobic, description, tint), 1)
             gauges.addWidget(
                 self._training_gauge(
                     "无氧",
@@ -590,8 +582,14 @@ class ActivityDetailPage(ScrollPage):
             if has_training_effect:
                 card.body.addSpacing(10)
                 card.body.addWidget(hline())
-            card.body.addSpacing(10)
-            card.body.addWidget(self._metric_groups(groups))
+            if spread:
+                card.body.addSpacing(6)
+                card.body.addWidget(self._metric_groups(groups, spread=True), 1)
+            else:
+                card.body.addSpacing(10)
+                card.body.addWidget(self._metric_groups(groups))
+        elif spread:
+            card.body.addStretch(1)
         return card
 
     @staticmethod
@@ -617,11 +615,19 @@ class ActivityDetailPage(ScrollPage):
         holder.setLayout(column)
         return holder
 
-    def _zones_card(self, activity: ActivityRecord, config: HeartRateZoneConfig | None) -> Card:
+    # ------------------------------------------------------------------ 心率区间卡
+
+    def _zones_card(
+        self, activity: ActivityRecord, config: HeartRateZoneConfig | None, *, spread: bool = False
+    ) -> Card:
         palette = current_palette()
         zones = list(activity.hr_zone_seconds)
         total = sum(zones)
-        card = Card(padding=14, spacing=0)
+        card = Card(padding=0, margins=(14, 12, 14, 12), spacing=0)
+        card.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding if spread else QSizePolicy.Policy.Maximum,
+        )
         card.body.addWidget(make_label("心率区间", "titleMedium"))
         card.body.addSpacing(10)
         segments = [
@@ -630,9 +636,12 @@ class ActivityDetailPage(ScrollPage):
             if index < len(ZONE_COLORS) and seconds > 0
         ]
         card.body.addWidget(SegmentedBar(segments, height=7))
-        card.body.addSpacing(10)
+        card.body.addSpacing(8 if spread else 10)
         names = ["Z1", "Z2", "Z3", "Z4", "Z5"]
-        for index, seconds in enumerate(zones[:5]):
+        visible_zones = zones[:5]
+        if spread:
+            card.body.addStretch(1)
+        for index, seconds in enumerate(visible_zones):
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(0)
@@ -682,7 +691,9 @@ class ActivityDetailPage(ScrollPage):
             percent_label.setFixedWidth(34)
             row.addWidget(percent_label, 0, Qt.AlignmentFlag.AlignVCenter)
             card.body.addLayout(row)
-            if index != min(len(zones), 5) - 1:
+            if spread:
+                card.body.addStretch(1)
+            elif index != len(visible_zones) - 1:
                 card.body.addSpacing(7)
         return card
 

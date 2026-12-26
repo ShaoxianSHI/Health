@@ -1,4 +1,4 @@
-"""设置页：macOS 偏好设置式分区卡片（紧凑行 + 文字按钮）。"""
+"""设置对话框：紧凑的偏好设置面板（内容装得下即止，不作为空白大页面单独出现）。"""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
 
 from health import __version__
-from health.controller import HealthUiState
-from health.ui.pages.base import ScrollPage, centered_page, error_banner_if_needed
+from health.controller import HealthController, HealthUiState
+from health.ui.pages.base import error_banner_if_needed
 from health.ui.theme import current_palette
 from health.ui.widgets import (
     Button,
@@ -22,25 +22,44 @@ from health.ui.widgets import (
 )
 
 
-class SettingsPage(ScrollPage):
-    def build(self, state: HealthUiState) -> QWidget:
+class SettingsDialog(QDialog):
+    """窗口模态设置对话框：Garmin 账户操作 + 关于。关闭即清理状态。"""
+
+    def __init__(self, controller: HealthController, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.controller = controller
+        self.setWindowTitle("设置")
+        self.setModal(True)
+        self.setFixedWidth(640)
+        self._root = vbox(0, (20, 16, 20, 16))
+        self.setLayout(self._root)
+
+    def render(self, state: HealthUiState) -> None:
+        # 清空旧内容（延后销毁）
+        while self._root.count():
+            item = self._root.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+            else:
+                self._clear_layout(item.layout())
+
         palette = current_palette()
-        outer, column = centered_page(760, pad_x=24, pad_top=20, pad_bottom=32)
         banner = error_banner_if_needed(state, self.controller)
         if banner is not None:
-            column.addWidget(banner)
-            column.addSpacing(12)
+            self._root.addWidget(banner)
+            self._root.addSpacing(10)
 
         section = make_label("Garmin 账户", "labelSmall", "variant", weight=600)
-        section.setContentsMargins(4, 0, 0, 6)
-        column.addWidget(section)
+        section.setContentsMargins(4, 0, 0, 5)
+        self._root.addWidget(section)
 
         masked_key = self.controller.masked_api_key() or "—"
         account = Card(padding=0, margins=(14, 0, 14, 0), spacing=0)
-
         header_row = QWidget()
         header = QHBoxLayout(header_row)
-        header.setContentsMargins(0, 11, 0, 11)
+        header.setContentsMargins(0, 10, 0, 10)
         header.setSpacing(10)
         header.addWidget(IconLabel("key", palette.primary, 18), 0, Qt.AlignmentFlag.AlignVCenter)
         text_col = vbox(1)
@@ -84,19 +103,19 @@ class SettingsPage(ScrollPage):
         disconnect_button.clicked.connect(self._confirm_disconnect)
         actions.addWidget(disconnect_button, 0, Qt.AlignmentFlag.AlignVCenter)
         account.body.addWidget(actions_holder)
-        column.addWidget(account)
+        self._root.addWidget(account)
 
-        column.addSpacing(18)
+        self._root.addSpacing(14)
         about_section = make_label("关于", "labelSmall", "variant", weight=600)
-        about_section.setContentsMargins(4, 0, 0, 6)
-        column.addWidget(about_section)
+        about_section.setContentsMargins(4, 0, 0, 5)
+        self._root.addWidget(about_section)
 
         about = Card(padding=0, margins=(14, 0, 14, 0), spacing=0)
         brand_holder = QWidget()
         brand_row = QHBoxLayout(brand_holder)
-        brand_row.setContentsMargins(0, 10, 0, 10)
+        brand_row.setContentsMargins(0, 9, 0, 9)
         brand_row.setSpacing(10)
-        brand_row.addWidget(LogoMark(25), 0, Qt.AlignmentFlag.AlignVCenter)
+        brand_row.addWidget(LogoMark(24), 0, Qt.AlignmentFlag.AlignVCenter)
         brand_row.addWidget(
             make_label("健康", "bodyMedium", weight=600), 0, Qt.AlignmentFlag.AlignVCenter
         )
@@ -110,7 +129,7 @@ class SettingsPage(ScrollPage):
         about.body.addWidget(hline())
         disclaimer_holder = QWidget()
         disclaimer = hbox(6)
-        disclaimer.setContentsMargins(0, 9, 0, 9)
+        disclaimer.setContentsMargins(0, 8, 0, 8)
         disclaimer.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         disclaimer.addWidget(
             IconLabel("info", palette.on_surface_variant, 14), 0, Qt.AlignmentFlag.AlignVCenter
@@ -120,9 +139,22 @@ class SettingsPage(ScrollPage):
         )
         disclaimer_holder.setLayout(disclaimer)
         about.body.addWidget(disclaimer_holder)
-        column.addWidget(about)
-        column.addStretch(1)
-        return outer
+        self._root.addWidget(about)
+
+        self.adjustSize()
+
+    @staticmethod
+    def _clear_layout(layout) -> None:  # type: ignore[no-untyped-def]
+        if layout is None:
+            return
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+            else:
+                SettingsDialog._clear_layout(item.layout())
 
     def _confirm_disconnect(self) -> None:
         dialog = QDialog(self)
@@ -154,6 +186,7 @@ class SettingsPage(ScrollPage):
         layout.addLayout(buttons)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.controller.disconnect()
+            self.accept()
 
 
-__all__ = ["SettingsPage"]
+__all__ = ["SettingsDialog"]

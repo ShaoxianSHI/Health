@@ -78,6 +78,21 @@ def metric_icon_name(kind: MetricKind) -> str:
     return _METRIC_ICONS[kind]
 
 
+#: 内容足够丰富、适合作为整窗详情覆盖层的指标（睡眠 / 身体电量 / HRV / 静息心率 / 血氧）。
+RICH_METRICS: frozenset[MetricKind] = frozenset(
+    {
+        MetricKind.SLEEP,
+        MetricKind.BODY_BATTERY,
+        MetricKind.HRV,
+        MetricKind.RESTING_HEART_RATE,
+        MetricKind.SPO2,
+    }
+)
+
+#: 内容较少的指标不单独成页，点击后在总览页右下的上下文面板里就地展开。
+INLINE_METRICS: frozenset[MetricKind] = frozenset(MetricKind) - RICH_METRICS
+
+
 @dataclass(frozen=True)
 class TrendPoint:
     date: date
@@ -335,6 +350,8 @@ def month_weeks(month: YearMonth, first_day_iso: int) -> int:
 
 
 __all__ = [
+    "INLINE_METRICS",
+    "RICH_METRICS",
     "MetricKind",
     "StatItem",
     "TrendPoint",

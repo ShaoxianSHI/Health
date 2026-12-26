@@ -373,6 +373,7 @@ class CurveChartCard(Card):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent=parent, padding=14)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._samples = sorted(samples, key=lambda item: item[0])
         self._zone = zone
         self._color = QColor(color)
@@ -394,7 +395,8 @@ class CurveChartCard(Card):
         if not self._samples:
             empty = QFrame()
             empty.setObjectName("emptyPanel")
-            empty.setFixedHeight(128)
+            empty.setMinimumHeight(128)
+            empty.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             empty_layout = QVBoxLayout(empty)
             empty_layout.setContentsMargins(0, 0, 0, 0)
             empty_layout.addWidget(
@@ -402,7 +404,7 @@ class CurveChartCard(Card):
                 0,
                 Qt.AlignmentFlag.AlignCenter,
             )
-            self.body.addWidget(empty)
+            self.body.addWidget(empty, 1)
         else:
             self._chart = CurveChart(
                 self._samples,
@@ -413,10 +415,11 @@ class CurveChartCard(Card):
                 fixed_min=fixed_min,
                 fixed_max=fixed_max,
             )
-            self._chart.setFixedHeight(128)
+            self._chart.setMinimumHeight(128)
+            self._chart.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             self._chart.setAccessibleName(description or title)
             self._chart.hovered.connect(self._on_hovered)
-            self.body.addWidget(self._chart)
+            self.body.addWidget(self._chart, 1)
             self.body.addSpacing(4)
             axis = QHBoxLayout()
             axis.setContentsMargins(0, 0, 0, 0)
