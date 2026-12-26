@@ -7,7 +7,16 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from health.controller import HealthController, HealthUiState
 from health.core.format import (
@@ -25,6 +34,14 @@ from health.core.format import (
 from health.core.model import ActivityRecord, HeartRateZoneConfig
 from health.ui import launchers
 from health.ui.charts import RoutePreview, SegmentedBar
+from health.ui.design import (
+    CARD_PADDING,
+    DETAIL_SPLIT_LEFT,
+    DETAIL_SPLIT_RIGHT,
+    GUTTER,
+    PAGE_MARGIN_X,
+    PAGE_MARGIN_Y,
+)
 from health.ui.pages.base import FixedPage, centered_page
 from health.ui.theme import (
     BODY_BATTERY,
@@ -79,6 +96,11 @@ class MetricGroup:
 
 def _round_int(value: float) -> int:
     return int(math.floor(value + 0.5))
+
+
+def _tag_label(label: QLabel, role: str = "coverTitle") -> QLabel:
+    label.setProperty("designRole", role)
+    return label
 
 
 def _speed_value(type_key: str, speed_mps: float, imperial: bool, is_foot: bool) -> tuple[str, str]:
@@ -272,7 +294,9 @@ class ActivityDetailPage(FixedPage):
         if activity is None:
             return QWidget()
         imperial = snapshot.profile.uses_imperial
-        outer, column = centered_page(1800, pad_x=20, pad_top=12, pad_bottom=14)
+        outer, column = centered_page(
+            1800, pad_x=PAGE_MARGIN_X, pad_top=PAGE_MARGIN_Y, pad_bottom=PAGE_MARGIN_Y
+        )
 
         data_groups = build_data_groups(activity, imperial)
         training_groups = build_training_groups(activity)
@@ -283,13 +307,35 @@ class ActivityDetailPage(FixedPage):
         show_training = has_training_effect or bool(training_groups)
         show_zones = activity.has_heart_rate_zones
         zone_config = snapshot.heart_rate_zones_for(activity.type_key) if show_zones else None
+        total_items = sum(len(group.items) for group in data_groups) + sum(
+            len(group.items) for group in training_groups
+        )
+        sparse = (
+            not show_zones
+            and not has_training_effect
+            and not activity.route_points
+            and total_items <= 4
+        )
+
+        if sparse:
+            outer, column = centered_page(
+                1800, pad_x=PAGE_MARGIN_X, pad_top=PAGE_MARGIN_Y, pad_bottom=PAGE_MARGIN_Y
+            )
+            column.addWidget(self._cover_card(activity, data_groups + training_groups, imperial), 1)
+            needs_request = (not activity.detail_loaded) or (
+                activity.has_start_coordinates and not activity.route_points
+            )
+            if needs_request:
+                self._pending_activity_id = self.activity_id
+                QTimer.singleShot(0, self._request_activity_data)
+            return outer
 
         # 左列：概要 + 运动数据（数据卡拉伸填满剩余高度）
         left_widget = QWidget()
         left_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         left_col = QVBoxLayout(left_widget)
         left_col.setContentsMargins(0, 0, 0, 0)
-        left_col.setSpacing(12)
+        left_col.setSpacing(GUTTER)
         left_col.addWidget(self._hero_card(activity, imperial))
         if data_groups:
             left_col.addWidget(self._metric_section_card("运动数据", data_groups), 1)
@@ -303,7 +349,7 @@ class ActivityDetailPage(FixedPage):
         right_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         right_col = QVBoxLayout(right_widget)
         right_col.setContentsMargins(0, 0, 0, 0)
-        right_col.setSpacing(12)
+        right_col.setSpacing(GUTTER)
         if show_training:
             right_col.addWidget(
                 self._training_card(activity, training_groups, has_training_effect, spread=True),
@@ -318,9 +364,9 @@ class ActivityDetailPage(FixedPage):
 
         panes = QHBoxLayout()
         panes.setContentsMargins(0, 0, 0, 0)
-        panes.setSpacing(12)
-        panes.addWidget(left_scroll, 40)
-        panes.addWidget(right_scroll, 60)
+        panes.setSpacing(GUTTER)
+        panes.addWidget(left_scroll, DETAIL_SPLIT_LEFT)
+        panes.addWidget(right_scroll, DETAIL_SPLIT_RIGHT)
         column.addLayout(panes, 1)
 
         needs_request = (not activity.detail_loaded) or (
@@ -330,6 +376,170 @@ class ActivityDetailPage(FixedPage):
             self._pending_activity_id = self.activity_id
             QTimer.singleShot(0, self._request_activity_data)
         return outer
+
+    # ------------------------------------------------------------------ 稀疏数据封面
+
+    def _cover_card(
+        self,
+        activity: ActivityRecord,
+        groups: list[MetricGroup],
+        imperial: bool,
+    ) -> Card:
+        """数据很少的活动（如只记录了时长 / 心率 / 热量的力量训练）：整窗单卡封面，避免大块空白。"""
+        palette = current_palette()
+        tint = activity_color(activity.type_key)
+        type_label = activity_type_label(activity.type_key)
+        title = (
+            activity.name if activity.name.strip() and activity.name != type_label else type_label
+        )
+        card = Card(padding=0, margins=(24, 24, 24, 24), spacing=0)
+        card.setProperty("designRole", "activityCover")
+
+        def make_tile(role: str, *, padding: int = 24) -> tuple[QFrame, QVBoxLayout]:
+            tile = QFrame()
+            tile.setProperty("designRole", role)
+            tile.setStyleSheet(
+                f'QFrame[designRole="{role}"] {{ background: {palette.surface_low.name()};'
+                f" border: 1px solid {palette.outline_variant.name()}; border-radius: 10px; }}"
+            )
+            tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            layout = vbox(4, (padding, padding, padding, padding))
+            tile.setLayout(layout)
+            return tile, layout
+
+        header = hbox(14)
+        header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        header.addWidget(
+            IconLabel(activity_icon_name(activity.type_key), tint, 30, accessible_name=type_label),
+            0,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
+        text_col = vbox(1)
+        title_row = hbox(8)
+        title_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        title_label = _tag_label(make_label(title, "headlineSmall", size=22, weight=700))
+        title_row.addWidget(title_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        if activity.is_favorite:
+            title_row.addWidget(
+                tinted_pill("收藏", INTENSITY, "star_fill"), 0, Qt.AlignmentFlag.AlignVCenter
+            )
+        if activity.is_pr:
+            title_row.addWidget(
+                tinted_pill("个人纪录", STEPS, "emoji_events"), 0, Qt.AlignmentFlag.AlignVCenter
+            )
+        title_row.addStretch(1)
+        text_col.addLayout(title_row)
+        text_col.addWidget(
+            make_label(
+                f"{format_date_with_weekday(activity.date)} · {format_clock(activity.start)}",
+                "bodyMedium",
+                "variant",
+            )
+        )
+        header.addLayout(text_col, 1)
+        header.addWidget(
+            make_label("运动数据", "labelMedium", "variant"), 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        card.body.addLayout(header)
+        card.body.addSpacing(16)
+
+        # 主数值与其它指标来自不同分组，按主标签去重。
+        if activity.distance_meters is not None and activity.distance_meters > 1.0:
+            primary_label = "距离"
+            primary_value = format_decimal(
+                activity.distance_meters / 1609.344
+                if imperial
+                else activity.distance_meters / 1000.0,
+                2,
+            )
+            primary_unit: str | None = "英里" if imperial else "公里"
+        elif activity.duration_seconds is not None:
+            primary_label = "用时"
+            primary_value = format_clock_duration(activity.duration_seconds)
+            primary_unit = None
+        else:
+            primary_label = "运动"
+            primary_value = type_label
+            primary_unit = None
+        remaining: list[tuple[str, QColor, MetricValue]] = []
+        for group in groups:
+            for item in group.items:
+                if item.label == primary_label:
+                    continue
+                remaining.append((group.icon_name, group.tint, item))
+
+        content = QHBoxLayout()
+        content.setContentsMargins(0, 0, 0, 0)
+        content.setSpacing(12)
+        hero_tile, hero_col = make_tile("coverHeroTile", padding=28)
+        hero_col.addWidget(make_label(primary_label, "titleSmall", "variant", weight=600))
+        hero_col.addStretch(1)
+        hero_row = QHBoxLayout()
+        hero_row.setContentsMargins(0, 0, 0, 0)
+        hero_row.setSpacing(0)
+        hero_value = _tag_label(
+            make_label(primary_value, "displaySmall", size=64, weight=700, tabular=True),
+            "coverValue",
+        )
+        hero_row.addWidget(hero_value, 0, Qt.AlignmentFlag.AlignBottom)
+        if primary_unit:
+            unit_label = make_label(primary_unit, "titleMedium", "variant")
+            unit_label.setContentsMargins(0, 0, 0, 14)
+            hero_row.addSpacing(8)
+            hero_row.addWidget(unit_label, 0, Qt.AlignmentFlag.AlignBottom)
+        hero_row.addStretch(1)
+        hero_col.addLayout(hero_row)
+        hero_tile.setAccessibleName(f"{primary_label} {primary_value} {primary_unit or ''}".strip())
+
+        if remaining:
+            content.addWidget(hero_tile, DETAIL_SPLIT_LEFT)
+            grid_holder = QWidget()
+            grid = QGridLayout(grid_holder)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(12)
+            grid.setVerticalSpacing(12)
+            columns = 1 if len(remaining) <= 3 else 2
+            rows = math.ceil(len(remaining) / columns)
+            for row in range(rows):
+                grid.setRowStretch(row, 1)
+            for column in range(columns):
+                grid.setColumnStretch(column, 1)
+            for index, (icon_name, item_tint, item) in enumerate(remaining):
+                tile, tile_col = make_tile("coverTile")
+                label_row = hbox(6)
+                label_row.addWidget(
+                    IconLabel(icon_name, item_tint, 16), 0, Qt.AlignmentFlag.AlignVCenter
+                )
+                label_row.addWidget(
+                    make_label(item.label, "bodyMedium", "variant"),
+                    0,
+                    Qt.AlignmentFlag.AlignVCenter,
+                )
+                label_row.addStretch(1)
+                tile_col.addLayout(label_row)
+                tile_col.addStretch(1)
+                value_row = QHBoxLayout()
+                value_row.setContentsMargins(0, 0, 0, 0)
+                value_row.setSpacing(0)
+                value_row.addWidget(
+                    make_label(item.value, "titleLarge", size=40, weight=700, tabular=True),
+                    0,
+                    Qt.AlignmentFlag.AlignBottom,
+                )
+                if item.unit:
+                    unit_label = make_label(item.unit, "bodySmall", "variant")
+                    unit_label.setContentsMargins(0, 0, 0, 6)
+                    value_row.addSpacing(5)
+                    value_row.addWidget(unit_label, 0, Qt.AlignmentFlag.AlignBottom)
+                value_row.addStretch(1)
+                tile_col.addLayout(value_row)
+                tile.setAccessibleName(f"{item.label} {item.value} {item.unit or ''}".strip())
+                grid.addWidget(tile, index // columns, index % columns)
+            content.addWidget(grid_holder, DETAIL_SPLIT_RIGHT)
+        else:
+            content.addWidget(hero_tile, 1)
+        card.body.addLayout(content, 1)
+        return card
 
     # ------------------------------------------------------------------ 首卡
 
@@ -342,7 +552,8 @@ class ActivityDetailPage(FixedPage):
         can_open_map = activity.has_start_coordinates or bool(
             (activity.location_name or "").strip()
         )
-        card = Card(padding=14, spacing=0)
+        card = Card(padding=CARD_PADDING, spacing=0)
+        card.setProperty("designRole", "activityHero")
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
 
         top_row = QHBoxLayout()
@@ -460,8 +671,15 @@ class ActivityDetailPage(FixedPage):
     # ------------------------------------------------------------------ 运动数据卡
 
     def _metric_section_card(self, title: str, groups: list[MetricGroup]) -> Card:
-        card = Card(padding=0, margins=(14, 12, 14, 12), spacing=0)
-        card.body.addWidget(make_label(title, "titleMedium"))
+        card = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        card.setProperty("designRole", "activityData")
+        title_label = make_label(title, "titleMedium")
+        title_label.setProperty("designRole", "cardTitle")
+        card.body.addWidget(title_label)
         card.body.addSpacing(8)
         card.body.addWidget(self._metric_groups(groups, spread=True), 1)
         return card
@@ -549,9 +767,16 @@ class ActivityDetailPage(FixedPage):
         spread: bool = False,
     ) -> Card:
         tint = activity_color(activity.type_key)
-        card = Card(padding=0, margins=(14, 12, 14, 12), spacing=0)
+        card = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        card.setProperty("designRole", "activityTraining")
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        card.body.addWidget(make_label("训练与感受", "titleMedium"))
+        title_label = make_label("训练与感受", "titleMedium")
+        title_label.setProperty("designRole", "cardTitle")
+        card.body.addWidget(title_label)
         if has_training_effect:
             card.body.addSpacing(10)
             gauges = QHBoxLayout()
@@ -623,12 +848,19 @@ class ActivityDetailPage(FixedPage):
         palette = current_palette()
         zones = list(activity.hr_zone_seconds)
         total = sum(zones)
-        card = Card(padding=0, margins=(14, 12, 14, 12), spacing=0)
+        card = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        card.setProperty("designRole", "activityZones")
         card.setSizePolicy(
             QSizePolicy.Policy.Expanding,
             QSizePolicy.Policy.Expanding if spread else QSizePolicy.Policy.Maximum,
         )
-        card.body.addWidget(make_label("心率区间", "titleMedium"))
+        title_label = make_label("心率区间", "titleMedium")
+        title_label.setProperty("designRole", "cardTitle")
+        card.body.addWidget(title_label)
         card.body.addSpacing(10)
         segments = [
             (seconds / total, ZONE_COLORS[index])

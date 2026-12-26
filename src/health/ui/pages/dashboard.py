@@ -1,18 +1,21 @@
 """统一健康总览页：整屏仪表盘，不做整页滚动，不重复展示同一批数据。
 
-布局（自上而下）：
-1. 顶部「今日状态」横带：三枚主圆环（步数 / 身体电量 / 睡眠）+ 其他今日指标 3×2
-2. 下方左列（约 64%）：健康指标趋势表（6–7 行）+ 内部滚动的运动记录表格
-3. 下方右列（约 36%）：月历卡片 + 上下文卡片（本月概览 / 选中日摘要 / 内容较少的指标就地展开）
+布局遵循 ``health.ui.design`` 的 8pt 栅格 / 12 栏设计令牌：
 
-今日运动只出现在「运动记录」表格里一次；选中日期只显示摘要数字与运动名称。
+1. 顶部一行 3 张等宽主卡（步数 / 身体电量 / 睡眠）：96px 圆环 + 大数值 + 最近 7 天走势
+2. 下方 12 栏栅格（6 个等宽网格列，每列 2 栏）：
+   - 上排：左 8 栏「健康指标」趋势表（含今日数值）｜右 4 栏「月历」
+   - 下排：左 8 栏「运动记录」（唯一局部滚动列表）｜右 4 栏上下文卡片
+     （本月概览 / 选中日摘要 / 内容较少的指标就地展开）
+
+上下两排的左右卡片等高、横向分隔线贯通整页；左 8 栏恰好覆盖前两张主卡 + 间距，
+右 4 栏与第三张主卡左右边缘对齐。
 """
 
 from __future__ import annotations
 
 import contextlib
 import math
-from collections.abc import Callable
 from datetime import date
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
@@ -39,6 +42,7 @@ from health.core.format import (
     format_distance,
     format_int,
     format_minutes_compact,
+    format_month_day,
     format_month_title,
     hrv_status_label,
     sport_group,
@@ -65,6 +69,17 @@ from health.core.model import (
     YearMonth,
 )
 from health.ui.charts import Sparkline, TrendBarChart
+from health.ui.design import (
+    BOTTOM_ROW_MIN,
+    CARD_PADDING,
+    GUTTER,
+    HERO_HEIGHT,
+    HERO_RING,
+    PAGE_MARGIN_X,
+    PAGE_MARGIN_Y,
+    TOP_ROW_MAX,
+    TOP_ROW_MIN,
+)
 from health.ui.pages.base import FixedPage, centered_page, error_banner_if_needed
 from health.ui.theme import (
     BODY_BATTERY,
@@ -90,7 +105,6 @@ from health.ui.widgets import (
     hline,
     make_label,
     make_scroll_area,
-    section_header,
     tinted_pill,
     vbox,
 )
@@ -117,6 +131,19 @@ _TREND_KINDS: tuple[MetricKind, ...] = (
     MetricKind.INTENSITY,
 )
 
+#: 趋势表列宽。
+_TREND_TODAY_WIDTH = 56
+_TREND_SPARK_WIDTH = 132
+_TREND_RANGE_WIDTH = 96
+_TREND_DELTA_WIDTH = 48
+
+#: 顶部主卡三枚指标。
+_HERO_KINDS: tuple[MetricKind, ...] = (
+    MetricKind.STEPS,
+    MetricKind.BODY_BATTERY,
+    MetricKind.SLEEP,
+)
+
 
 def _round_int(value: float) -> int:
     return int(math.floor(value + 0.5))
@@ -138,13 +165,18 @@ def _vline() -> QWidget:
     return line
 
 
+def _tag(widget: QWidget, role: str) -> QWidget:
+    widget.setProperty("designRole", role)
+    return widget
+
+
 # ---------------------------------------------------------------------------
-# 紧凑月历日期格
+# 连续月历日期格
 # ---------------------------------------------------------------------------
 
 
 class DayCell(QWidget):
-    """紧凑连续月历日期格（46px 高）：细分隔线；选中为主题蓝圆角块，今天为主题蓝粗体。"""
+    """连续月历日期格：细分隔线；选中为主题蓝圆角块，今天为主题蓝粗体。"""
 
     clicked = Signal()
 
@@ -171,9 +203,9 @@ class DayCell(QWidget):
             weight=700 if (selected or self.is_today) else 500,
             tabular=True,
         )
-        self.setFixedHeight(46)
-        self.setMinimumWidth(30)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMinimumHeight(30)
+        self.setMinimumWidth(26)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setMouseTracking(True)
         if enabled:
@@ -181,6 +213,7 @@ class DayCell(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus if enabled else Qt.FocusPolicy.NoFocus)
         self.setAccessibleName(f"{day.month}月{day.day}日" + ("，已选中" if selected else ""))
         self.setToolTip(f"{day.month}月{day.day}日")
+        self.setProperty("designRole", "dayCell")
 
     def enterEvent(self, event: QEvent) -> None:  # noqa: N802
         self._hovered = True
@@ -265,7 +298,8 @@ class DayCell(QWidget):
                     painter.setBrush(Qt.BrushStyle.NoBrush)
                     painter.drawRoundedRect(inner.adjusted(1, 1, -1, -1), 5, 5)
 
-            number_center_y = height * 0.38
+            # 让「日期数字 + 指示点」作为一组在格子内垂直居中。
+            number_center_y = (height - 22.0) / 2.0 + 9.0
             painter.setFont(self._font)
             painter.setPen(text_color)
             painter.drawText(
@@ -299,9 +333,10 @@ class _BlankCell(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedHeight(46)
-        self.setMinimumWidth(30)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMinimumHeight(30)
+        self.setMinimumWidth(26)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setProperty("designRole", "dayCell")
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         palette = current_palette()
@@ -347,283 +382,167 @@ class DashboardPage(FixedPage):
 
         today = self.controller.today()
         imperial = snapshot.profile.uses_imperial
-        outer, column = centered_page(1800, pad_x=20, pad_top=12, pad_bottom=14)
+        outer, column = centered_page(
+            1800, pad_x=PAGE_MARGIN_X, pad_top=PAGE_MARGIN_Y, pad_bottom=PAGE_MARGIN_Y
+        )
         banner = error_banner_if_needed(state, self.controller)
         if banner is not None:
             column.addWidget(banner)
-            column.addSpacing(8)
+            column.addSpacing(GUTTER)
 
-        column.addWidget(self._hero_panel(snapshot, today))
-        column.addSpacing(12)
-
-        bottom = QHBoxLayout()
-        bottom.setContentsMargins(0, 0, 0, 0)
-        bottom.setSpacing(12)
-
-        left = QWidget()
-        left_col = vbox(12)
-        left.setLayout(left_col)
-        left_col.addWidget(self._trends_panel(snapshot, today))
-        left_col.addWidget(self._activities_panel(snapshot, today, imperial), 1)
-
-        right = QWidget()
-        right_col = vbox(12)
-        right.setLayout(right_col)
-        right_col.addWidget(self._calendar_card(snapshot, state, today))
-        right_col.addWidget(self._context_card(snapshot, state, today, imperial), 1)
-
-        bottom.addWidget(left, 64)
-        bottom.addWidget(right, 36)
-        column.addLayout(bottom, 1)
-        return outer
-
-    # ------------------------------------------------------------------ 顶部：今日状态横带
-
-    def _hero_panel(self, snapshot: HealthSnapshot, today: date) -> Card:
-        daily = snapshot.daily_on(today)
-        sleep = snapshot.sleep_on(today)
-        steps = daily.steps if daily else None
-        step_goal = daily.step_goal if daily else None
-        battery_value = daily.body_battery.latest if daily and daily.body_battery else None
-        battery_max = daily.body_battery.max if daily and daily.body_battery else None
-        sleep_score = sleep.score if sleep else None
-
-        panel = Card(padding=0, margins=(0, 0, 0, 0), spacing=0, horizontal=True)
-        panel.setFixedHeight(184)
-        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-
-        left = QWidget()
-        left_col = vbox(6, (16, 12, 14, 10))
-        left.setLayout(left_col)
-        left_col.addWidget(
-            section_header(
-                "今日概览",
-                trailing=make_label(format_date_with_weekday(today), "labelSmall", "variant"),
-            )
-        )
-        rings = QHBoxLayout()
-        rings.setContentsMargins(0, 0, 0, 0)
-        rings.setSpacing(8)
-        rings.addWidget(
-            self._hero_ring(
-                MetricKind.STEPS,
-                format_int(steps),
-                "步" if steps is not None else None,
-                f"目标 {format_int(step_goal)} 步" if step_goal is not None else None,
-                steps / step_goal if steps is not None and step_goal else 0.0,
-                lambda: self.controller.open_metric(MetricKind.STEPS),
-            ),
-            1,
-        )
-        rings.addWidget(
-            self._hero_ring(
-                MetricKind.BODY_BATTERY,
-                str(battery_value) if battery_value is not None else "—",
-                "/100" if battery_value is not None else None,
-                f"最高 {battery_max}" if battery_max is not None else None,
-                battery_value / 100.0 if battery_value is not None else 0.0,
-                lambda: self.controller.open_metric(MetricKind.BODY_BATTERY),
-            ),
-            1,
-        )
-        rings.addWidget(
-            self._hero_ring(
-                MetricKind.SLEEP,
-                str(sleep_score) if sleep_score is not None else "—",
-                "分" if sleep_score is not None else None,
-                format_minutes_compact(sleep.total_minutes)
-                if sleep and sleep.total_minutes is not None
-                else None,
-                sleep_score / 100.0 if sleep_score is not None else 0.0,
-                lambda: self.controller.open_metric(MetricKind.SLEEP),
-            ),
-            1,
-        )
-        left_col.addLayout(rings, 1)
-
-        right = QWidget()
-        right_col = vbox(6, (16, 12, 14, 10))
-        right.setLayout(right_col)
-        right_header = hbox(0)
-        right_header.addWidget(
-            make_label("其他指标", "titleSmall", weight=600), 0, Qt.AlignmentFlag.AlignVCenter
-        )
-        right_header.addStretch(1)
-        right_header.addWidget(
-            make_label("今日", "labelSmall", "variant"), 0, Qt.AlignmentFlag.AlignVCenter
-        )
-        right_col.addLayout(right_header)
+        # 12 栏栅格：用 6 个等宽网格列实现（每列 = 2 栏）。
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(6)
-        grid.setVerticalSpacing(4)
-        for col in range(3):
-            grid.setColumnStretch(col, 1)
-        hrv = snapshot.hrv_on(today)
-        stress_average = daily.stress_average if daily else None
-        small_stats: list[tuple[MetricKind, str, str | None, str | None, Callable[[], None]]] = [
-            (
-                MetricKind.RESTING_HEART_RATE,
-                str(daily.resting_heart_rate)
-                if daily and daily.resting_heart_rate is not None
-                else "—",
-                "bpm",
-                None,
-                lambda: self.controller.open_metric(MetricKind.RESTING_HEART_RATE),
-            ),
-            (
-                MetricKind.HRV,
-                str(hrv.last_night_avg) if hrv and hrv.last_night_avg is not None else "—",
-                "ms",
-                hrv_status_label(hrv.status) if hrv and hrv.status is not None else None,
-                lambda: self.controller.open_metric(MetricKind.HRV),
-            ),
-            (
-                MetricKind.STRESS,
-                str(stress_average) if stress_average is not None else "—",
-                None,
-                stress_label(stress_average) if stress_average is not None else None,
-                lambda: self.controller.open_metric(MetricKind.STRESS),
-            ),
-            (
-                MetricKind.RESPIRATION,
-                format_decimal(daily.respiration_average, 0)
-                if daily and daily.respiration_average is not None
-                else "—",
-                "次/分",
-                None,
-                lambda: self.controller.open_metric(MetricKind.RESPIRATION),
-            ),
-            (
-                MetricKind.HYDRATION,
-                format_int(daily.hydration_ml) if daily else "—",
-                "ml",
-                None,
-                lambda: self.controller.open_metric(MetricKind.HYDRATION),
-            ),
-            (
-                MetricKind.INTENSITY,
-                str(daily.intensity_minutes_raw)
-                if daily and daily.intensity_minutes_raw is not None
-                else "—",
-                "分钟",
-                None,
-                lambda: self.controller.open_metric(MetricKind.INTENSITY),
-            ),
-        ]
-        for index, (kind, value, unit, note, on_click) in enumerate(small_stats):
-            grid.addWidget(
-                self._hero_small_stat(kind, value, unit, note, on_click), index // 3, index % 3
-            )
-        right_col.addLayout(grid, 1)
+        grid.setHorizontalSpacing(GUTTER)
+        grid.setVerticalSpacing(GUTTER)
+        for grid_col in range(6):
+            grid.setColumnStretch(grid_col, 1)
+        grid.setRowStretch(0, 0)
+        grid.setRowStretch(1, 3)
+        grid.setRowStretch(2, 2)
 
-        panel.body.addWidget(left, 58)
-        panel.body.addWidget(_vline())
-        panel.body.addWidget(right, 42)
-        return panel
+        for index, kind in enumerate(_HERO_KINDS):
+            grid.addWidget(self._hero_card(snapshot, today, kind), 0, index * 2, 1, 2)
 
-    def _hero_ring(
-        self,
-        kind: MetricKind,
-        value: str,
-        unit: str | None,
-        caption: str | None,
-        progress: float,
-        on_click: Callable[[], None],
-    ) -> ListRow:
+        trends = self._trends_panel(snapshot, today)
+        calendar = self._calendar_card(snapshot, state, today)
+        activities = self._activities_panel(snapshot, today, imperial)
+        context = self._context_card(snapshot, state, today, imperial)
+        for card in (trends, calendar):
+            card.setMinimumHeight(TOP_ROW_MIN)
+            card.setMaximumHeight(TOP_ROW_MAX)
+            card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        for card in (activities, context):
+            card.setMinimumHeight(BOTTOM_ROW_MIN)
+            card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        grid.addWidget(trends, 1, 0, 1, 4)
+        grid.addWidget(calendar, 1, 4, 1, 2)
+        grid.addWidget(activities, 2, 0, 1, 4)
+        grid.addWidget(context, 2, 4, 1, 2)
+        column.addLayout(grid, 1)
+        return outer
+
+    # ------------------------------------------------------------------ 顶部：三张主卡
+
+    def _hero_card(self, snapshot: HealthSnapshot, today: date, kind: MetricKind) -> Card:
         palette = current_palette()
         tint = METRIC_COLORS[kind]
-        row = ListRow(height=112, margins=(6, 2, 6, 2), spacing=11)
-        row.clicked.connect(on_click)
-        row.setAccessibleName(f"{metric_title(kind)} {value} {unit or ''}".strip())
+        daily = snapshot.daily_on(today)
+        sleep = snapshot.sleep_on(today)
+
+        if kind == MetricKind.STEPS:
+            steps = daily.steps if daily else None
+            step_goal = daily.step_goal if daily else None
+            value = format_int(steps) if steps is not None else "—"
+            unit = "步" if steps is not None else None
+            caption = f"目标 {format_int(step_goal)} 步" if step_goal is not None else None
+            progress = steps / step_goal if steps is not None and step_goal else 0.0
+        elif kind == MetricKind.BODY_BATTERY:
+            battery = daily.body_battery if daily else None
+            value_int = battery.latest if battery is not None else None
+            battery_max = battery.max if battery is not None else None
+            value = str(value_int) if value_int is not None else "—"
+            unit = "/100" if value_int is not None else None
+            caption = f"最高 {battery_max}" if battery_max is not None else None
+            progress = value_int / 100.0 if value_int is not None else 0.0
+        else:
+            score = sleep.score if sleep else None
+            value = str(score) if score is not None else "—"
+            unit = "分" if score is not None else None
+            caption = (
+                format_minutes_compact(sleep.total_minutes)
+                if sleep is not None and sleep.total_minutes is not None
+                else None
+            )
+            progress = score / 100.0 if score is not None else 0.0
+
+        title = metric_title(kind)
+        card = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+            clickable=True,
+        )
+        card.setProperty("designRole", "hero")
+        card.setAccessibleName(f"{title} {value} {unit or ''}".strip())
+        card.setFixedHeight(HERO_HEIGHT)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        card.clicked.connect(lambda k=kind: self.controller.open_metric(k))
+
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(14)
 
         ring_holder = QWidget()
-        ring_holder.setFixedSize(76, 76)
+        ring_holder.setProperty("designRole", "heroRing")
+        ring_holder.setFixedSize(HERO_RING, HERO_RING)
         ring_holder.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        grid = QGridLayout(ring_holder)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(0)
-        grid.addWidget(
-            RingChart(progress, tint, size=76, stroke=6.5, track_color=palette.outline_variant),
+        ring_layout = QGridLayout(ring_holder)
+        ring_layout.setContentsMargins(0, 0, 0, 0)
+        ring_layout.setSpacing(0)
+        ring_layout.addWidget(
+            RingChart(
+                progress, tint, size=HERO_RING, stroke=8.0, track_color=palette.outline_variant
+            ),
             0,
             0,
         )
-        grid.addWidget(
-            IconLabel(metric_icon_name(kind), tint, 22), 0, 0, Qt.AlignmentFlag.AlignCenter
+        ring_layout.addWidget(
+            IconLabel(metric_icon_name(kind), tint, 28), 0, 0, Qt.AlignmentFlag.AlignCenter
         )
-        row.body.addWidget(ring_holder, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(ring_holder, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        text_col = vbox(1)
-        title_row = hbox(5)
+        text_col = vbox(0)
+        text_col.addStretch(1)
+        title_row = hbox(6)
         title_row.addWidget(
-            IconLabel(metric_icon_name(kind), tint, 14), 0, Qt.AlignmentFlag.AlignVCenter
+            IconLabel(metric_icon_name(kind), tint, 15), 0, Qt.AlignmentFlag.AlignVCenter
         )
-        title_row.addWidget(
-            make_label(metric_title(kind), "titleSmall"), 0, Qt.AlignmentFlag.AlignVCenter
-        )
+        title_label = make_label(title, "titleSmall", weight=600)
+        title_label.setProperty("designRole", "heroLabel")
+        title_row.addWidget(title_label, 0, Qt.AlignmentFlag.AlignVCenter)
         title_row.addStretch(1)
         text_col.addLayout(title_row)
+        text_col.addSpacing(2)
+
         value_row = QHBoxLayout()
         value_row.setContentsMargins(0, 0, 0, 0)
         value_row.setSpacing(0)
-        value_row.addWidget(
-            make_label(value, "titleLarge", size=25, weight=700, tabular=True),
-            0,
-            Qt.AlignmentFlag.AlignBottom,
-        )
+        value_label = make_label(value, "displaySmall", size=32, weight=700, tabular=True)
+        value_label.setProperty("designRole", "heroValue")
+        value_row.addWidget(value_label, 0, Qt.AlignmentFlag.AlignBottom)
         if unit:
-            unit_label = make_label(unit, "labelSmall", "variant")
-            unit_label.setContentsMargins(0, 0, 0, 4)
+            unit_label = make_label(unit, "labelMedium", "variant")
+            unit_label.setContentsMargins(0, 0, 0, 6)
             value_row.addSpacing(4)
             value_row.addWidget(unit_label, 0, Qt.AlignmentFlag.AlignBottom)
         value_row.addStretch(1)
         text_col.addLayout(value_row)
         if caption:
-            text_col.addWidget(make_label(caption, "labelSmall", "variant", tabular=True))
-        row.body.addLayout(text_col, 1)
-        return row
+            text_col.addSpacing(1)
+            caption_label = make_label(caption, "bodySmall", "variant", tabular=True)
+            caption_label.setProperty("designRole", "heroCaption")
+            text_col.addWidget(caption_label)
+        text_col.addStretch(1)
+        top.addLayout(text_col, 1)
+        card.body.addLayout(top, 1)
 
-    def _hero_small_stat(
-        self,
-        kind: MetricKind,
-        value: str,
-        unit: str | None,
-        note: str | None,
-        on_click: Callable[[], None],
-    ) -> ListRow:
-        tint = METRIC_COLORS[kind]
-        row = ListRow(height=48, margins=(8, 2, 6, 2), spacing=0)
-        row.clicked.connect(on_click)
-        row.setAccessibleName(f"{metric_title(kind)} {value} {unit or ''}".strip())
-        col = vbox(1)
-        top = hbox(4)
-        top.addWidget(IconLabel(metric_icon_name(kind), tint, 13), 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addWidget(
-            make_label(metric_title(kind), "bodySmall", "variant"), 0, Qt.AlignmentFlag.AlignVCenter
+        series = metric_series(snapshot, today, kind, days=7)
+        trend_row = hbox(8)
+        trend_row.setContentsMargins(0, 0, 0, 0)
+        trend_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        trend_row.addWidget(
+            make_label("最近 7 天", "labelSmall", "variant"), 0, Qt.AlignmentFlag.AlignVCenter
         )
-        top.addStretch(1)
-        if note:
-            top.addWidget(
-                make_label(note, "labelSmall", color=tint), 0, Qt.AlignmentFlag.AlignVCenter
-            )
-        col.addLayout(top)
-        value_row = QHBoxLayout()
-        value_row.setContentsMargins(0, 0, 0, 0)
-        value_row.setSpacing(0)
-        value_row.addWidget(
-            make_label(value, "titleLarge", size=17, weight=600, tabular=True),
-            0,
-            Qt.AlignmentFlag.AlignBottom,
-        )
-        if unit:
-            unit_label = make_label(unit, "labelSmall", "variant")
-            unit_label.setContentsMargins(0, 0, 0, 2)
-            value_row.addSpacing(3)
-            value_row.addWidget(unit_label, 0, Qt.AlignmentFlag.AlignBottom)
-        value_row.addStretch(1)
-        col.addLayout(value_row)
-        row.body.addLayout(col, 1)
-        return row
+        spark = Sparkline([point.value for point in series], tint, stroke=2.0)
+        spark.setFixedHeight(24)
+        spark.setMinimumWidth(64)
+        spark.setAccessibleName(f"最近 7 天{title}趋势")
+        spark.setProperty("designRole", "heroSpark")
+        trend_row.addWidget(spark, 1, Qt.AlignmentFlag.AlignVCenter)
+        card.body.addSpacing(6)
+        card.body.addLayout(trend_row)
+        return card
 
     # ------------------------------------------------------------------ 左列上方：健康指标趋势表
 
@@ -633,40 +552,47 @@ class DashboardPage(FixedPage):
         if daily is not None and daily.spo2_average is not None:
             kinds.append(MetricKind.SPO2)
 
-        panel = Card(padding=0, margins=(12, 12, 12, 8), spacing=0)
-        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        header = QHBoxLayout()
-        header.setContentsMargins(0, 0, 0, 0)
-        header.setSpacing(8)
-        header.addWidget(make_label("健康指标趋势", "titleMedium"))
+        panel = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        panel.setProperty("designRole", "trends")
+        header = hbox(8)
+        header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        title = _tag(make_label("健康指标", "titleMedium"), "cardTitle")
+        header.addWidget(title, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addStretch(1)
-        header.addWidget(make_label("最近 7 天 · 点击查看详情", "labelSmall", "variant"))
+        meta = _tag(make_label("最近 7 天 · 点击查看详情", "labelMedium", "variant"), "cardMeta")
+        header.addWidget(meta, 0, Qt.AlignmentFlag.AlignVCenter)
         panel.body.addLayout(header)
-        panel.body.addSpacing(6)
+        panel.body.addSpacing(8)
 
         header_holder = QWidget()
         header_row = QHBoxLayout(header_holder)
-        header_row.setContentsMargins(29, 0, 23, 0)
+        header_row.setContentsMargins(29, 0, 6, 0)
         header_row.setSpacing(0)
         header_row.addWidget(
             make_label("指标", "labelSmall", "variant"), 1, Qt.AlignmentFlag.AlignVCenter
         )
-        spark_header = make_label("最近 7 天", "labelSmall", "variant")
-        spark_header.setFixedWidth(118)
-        header_row.addWidget(spark_header, 0, Qt.AlignmentFlag.AlignVCenter)
-        header_row.addSpacing(8)
-        range_header = make_label("7 天范围", "labelSmall", "variant")
-        range_header.setFixedWidth(84)
-        header_row.addWidget(range_header, 0, Qt.AlignmentFlag.AlignVCenter)
-        header_row.addSpacing(8)
-        delta_header = make_label("较昨日", "labelSmall", "variant")
-        delta_header.setFixedWidth(44)
-        header_row.addWidget(delta_header, 0, Qt.AlignmentFlag.AlignVCenter)
+        for role, text, width in (
+            ("trendHeaderToday", "今日", _TREND_TODAY_WIDTH),
+            ("trendHeaderSpark", "最近 7 天", _TREND_SPARK_WIDTH),
+            ("trendHeaderRange", "7 天范围", _TREND_RANGE_WIDTH),
+            ("trendHeaderDelta", "较昨日", _TREND_DELTA_WIDTH),
+        ):
+            cell = _tag(make_label(text, "labelSmall", "variant"), role)
+            cell.setFixedWidth(width)
+            header_row.addWidget(cell, 0, Qt.AlignmentFlag.AlignVCenter)
+            if role == "trendHeaderSpark":
+                header_row.addSpacing(8)
+        header_row.addSpacing(4)
+        header_row.addSpacing(13)
         panel.body.addWidget(header_holder)
         panel.body.addSpacing(2)
 
         for index, kind in enumerate(kinds):
-            panel.body.addWidget(self._trend_row(snapshot, today, kind))
+            panel.body.addWidget(self._trend_row(snapshot, today, kind), 1)
             if index != len(kinds) - 1:
                 divider = QHBoxLayout()
                 divider.setContentsMargins(29, 0, 23, 0)
@@ -680,9 +606,13 @@ class DashboardPage(FixedPage):
         values = [point.value for point in series if point.value is not None]
         today_value = series[-1].value if series else None
         yesterday_value = series[-2].value if len(series) >= 2 else None
-        row = ListRow(height=36, margins=(8, 0, 6, 0), spacing=0)
+        row = ListRow(height=30, margins=(8, 0, 6, 0), spacing=0)
+        row.setMinimumHeight(30)
+        row.setMaximumHeight(52)
+        row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         row.clicked.connect(lambda: self.controller.open_metric(kind))
         row.setAccessibleName(metric_title(kind))
+        row.setProperty("designRole", "trendRow")
 
         row.body.addWidget(
             IconLabel(metric_icon_name(kind), tint, 15), 0, Qt.AlignmentFlag.AlignVCenter
@@ -702,28 +632,42 @@ class DashboardPage(FixedPage):
             1,
             Qt.AlignmentFlag.AlignVCenter,
         )
-        spark = Sparkline([point.value for point in series], tint, stroke=2.0)
-        spark.setFixedSize(118, 22)
+
+        today_text = metric_value_text(kind, today_value) if today_value is not None else "—"
+        today_label = _tag(
+            make_label(today_text, "bodyMedium", weight=600, tabular=True), "trendToday"
+        )
+        today_label.setFixedWidth(_TREND_TODAY_WIDTH)
+        row.body.addWidget(today_label, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        spark = _tag(Sparkline([point.value for point in series], tint, stroke=2.0), "trendSpark")
+        spark.setFixedSize(_TREND_SPARK_WIDTH, 24)
         row.body.addWidget(spark, 0, Qt.AlignmentFlag.AlignVCenter)
         row.body.addSpacing(8)
+
         if values:
             range_text = (
                 f"{metric_value_text(kind, min(values))}–{metric_value_text(kind, max(values))}"
             )
         else:
             range_text = "—"
-        range_label = make_label(range_text, "bodySmall", "variant", tabular=True)
-        range_label.setFixedWidth(84)
-        row.body.addWidget(range_label, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.body.addSpacing(8)
-        delta_label = make_label(
-            self._delta_text(kind, today_value, yesterday_value),
-            "bodySmall",
-            "variant",
-            tabular=True,
-            align=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        range_label = _tag(
+            make_label(range_text, "bodySmall", "variant", tabular=True), "trendRange"
         )
-        delta_label.setFixedWidth(44)
+        range_label.setFixedWidth(_TREND_RANGE_WIDTH)
+        row.body.addWidget(range_label, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        delta_label = _tag(
+            make_label(
+                self._delta_text(kind, today_value, yesterday_value),
+                "bodySmall",
+                "variant",
+                tabular=True,
+                align=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+            ),
+            "trendDelta",
+        )
+        delta_label.setFixedWidth(_TREND_DELTA_WIDTH)
         row.body.addWidget(delta_label, 0, Qt.AlignmentFlag.AlignVCenter)
         row.body.addSpacing(4)
         row.body.addWidget(_chevron(), 0, Qt.AlignmentFlag.AlignVCenter)
@@ -750,22 +694,28 @@ class DashboardPage(FixedPage):
             for item in all_activities
             if self._selected_group == "all" or sport_group(item.type_key) == self._selected_group
         ]
-        panel = Card(padding=0, margins=(12, 12, 12, 8), spacing=0)
-        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        panel.setMinimumHeight(120)
-
-        header = QHBoxLayout()
-        header.setContentsMargins(0, 0, 0, 0)
-        header.setSpacing(8)
-        header.addWidget(make_label("运动记录", "titleMedium"))
-        header.addWidget(
-            make_label(
-                self._summary_text(filtered, imperial), "labelSmall", "variant", tabular=True
-            )
+        panel = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
         )
+        panel.setProperty("designRole", "activities")
+
+        header = hbox(8)
+        header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        title = _tag(make_label("运动记录", "titleMedium"), "cardTitle")
+        header.addWidget(title, 0, Qt.AlignmentFlag.AlignVCenter)
+        summary = _tag(
+            make_label(
+                self._summary_text(filtered, imperial), "labelMedium", "variant", tabular=True
+            ),
+            "cardSubtitle",
+        )
+        header.addWidget(summary, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addStretch(1)
         for group in SPORT_GROUPS:
             chip = ChipButton(sport_group_label(group), selected=group == self._selected_group)
+            chip.setFixedHeight(22)
             chip.clicked.connect(lambda _checked=False, g=group: self._select_group(g))
             header.addWidget(chip, 0, Qt.AlignmentFlag.AlignVCenter)
         panel.body.addLayout(header)
@@ -793,32 +743,40 @@ class DashboardPage(FixedPage):
 
         header_holder = QWidget()
         header_row = QHBoxLayout(header_holder)
-        header_row.setContentsMargins(29, 0, 23, 0)
+        header_row.setContentsMargins(29, 0, 6, 0)
         header_row.setSpacing(0)
         header_row.addWidget(
             make_label("运动", "labelSmall", "variant"), 1, Qt.AlignmentFlag.AlignVCenter
         )
-        for title, width in _SPORT_COLUMNS:
-            cell = make_label(title, "labelSmall", "variant")
+        header_row.addSpacing(6)
+        for column_index, (title_text, width) in enumerate(_SPORT_COLUMNS):
+            cell = _tag(make_label(title_text, "labelSmall", "variant"), "sportHeader")
+            cell.setProperty("columnIndex", column_index)
             cell.setFixedWidth(width)
             header_row.addWidget(cell, 0, Qt.AlignmentFlag.AlignVCenter)
+        header_row.addSpacing(4)
+        header_row.addSpacing(13)
         panel.body.addWidget(header_holder)
         panel.body.addSpacing(2)
 
         scroll: QScrollArea = make_scroll_area()
-        scroll.setMinimumHeight(48)
+        scroll.setMinimumHeight(36)
         scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         body = QWidget()
+        body.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         body_col = vbox(0)
         body.setLayout(body_col)
         for index, activity in enumerate(filtered):
-            body_col.addWidget(self._sport_row(activity, today, imperial))
+            row = self._sport_row(activity, today, imperial)
+            body_col.addWidget(row, 1)
             if index != len(filtered) - 1:
                 divider = QHBoxLayout()
                 divider.setContentsMargins(29, 0, 23, 0)
                 divider.addWidget(hline())
                 body_col.addLayout(divider)
-        body_col.addStretch(1)
+        # 行本身带 stretch 1：会先均匀长到 54px 上限；上限之后的剩余空间留在列表底部
+        # （若这里也用 stretch 1 的空弹簧，Qt 会把额外高度全部给弹簧而不是先拉伸行）。
+        body_col.addStretch(0)
         scroll.setWidget(body)
         panel.body.addWidget(scroll, 1)
         self._activity_scroll = scroll
@@ -883,9 +841,13 @@ class DashboardPage(FixedPage):
         title = (
             activity.name if activity.name.strip() and activity.name != type_label else type_label
         )
-        row = ListRow(height=36, margins=(8, 0, 6, 0), spacing=0)
+        row = ListRow(height=38, margins=(8, 0, 6, 0), spacing=0)
+        row.setMinimumHeight(38)
+        row.setMaximumHeight(54)
+        row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         row.clicked.connect(lambda: self.controller.open_activity(activity.id))
         row.setAccessibleName(f"{title} {format_clock(activity.start)}")
+        row.setProperty("designRole", "sportRow")
         row.body.addWidget(
             IconLabel(activity_icon_name(activity.type_key), tint, 15),
             0,
@@ -920,12 +882,12 @@ class DashboardPage(FixedPage):
             (hr_text, activity.average_heart_rate is None, None),
             (te_text, te is None or te <= 0, tint if te is not None and te > 0 else None),
         )
-        for (text, muted, cell_tint), (_title, width) in zip(cells, _SPORT_COLUMNS, strict=True):
-            row.body.addWidget(
-                self._cell(text, width, tint=cell_tint, muted=muted),
-                0,
-                Qt.AlignmentFlag.AlignVCenter,
-            )
+        for column_index, ((text, muted, cell_tint), (_title, width)) in enumerate(
+            zip(cells, _SPORT_COLUMNS, strict=True)
+        ):
+            cell = _tag(self._cell(text, width, tint=cell_tint, muted=muted), "sportCell")
+            cell.setProperty("columnIndex", column_index)
+            row.body.addWidget(cell, 0, Qt.AlignmentFlag.AlignVCenter)
         row.body.addSpacing(4)
         row.body.addWidget(_chevron(), 0, Qt.AlignmentFlag.AlignVCenter)
         return row
@@ -940,40 +902,41 @@ class DashboardPage(FixedPage):
         if YearMonth.from_date(selected) != visible_month:
             selected = today
 
-        panel = Card(padding=0, margins=(12, 10, 12, 8), spacing=0)
-        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        panel = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        panel.setProperty("designRole", "calendar")
 
-        nav = hbox(0)
+        nav = hbox(2)
         nav.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        prev_button = IconButton("chevron_left", "上个月", size=24, icon_size=16, role="variant")
+        title = _tag(make_label(format_month_title(visible_month), "titleMedium"), "cardTitle")
+        nav.addWidget(title, 0, Qt.AlignmentFlag.AlignVCenter)
+        nav.addStretch(1)
+        prev_button = IconButton("chevron_left", "上个月", size=22, icon_size=14, role="variant")
         prev_button.setEnabled(visible_month > MONTH_EPOCH)
         prev_button.clicked.connect(
             lambda: self.controller.show_month(visible_month.plus_months(-1))
         )
         nav.addWidget(prev_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        next_button = IconButton("chevron_right", "下个月", size=24, icon_size=16, role="variant")
+        next_button = IconButton("chevron_right", "下个月", size=22, icon_size=14, role="variant")
         next_button.setEnabled(visible_month < current_month)
         next_button.clicked.connect(
             lambda: self.controller.show_month(visible_month.plus_months(1))
         )
         nav.addWidget(next_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        nav.addSpacing(6)
-        nav.addWidget(
-            make_label(format_month_title(visible_month), "titleMedium", size=14, weight=600),
-            0,
-            Qt.AlignmentFlag.AlignVCenter,
-        )
-        nav.addStretch(1)
-        today_button = Button("今天", kind="secondary", height=24, text_size=11)
-        today_button.setFixedWidth(46)
+        nav.addSpacing(4)
+        today_button = Button("今天", kind="secondary", height=22, text_size=11)
+        today_button.setFixedWidth(44)
         today_button.clicked.connect(self.controller.go_to_today)
         nav.addWidget(today_button, 0, Qt.AlignmentFlag.AlignVCenter)
         panel.body.addLayout(nav)
-        panel.body.addSpacing(4)
+        panel.body.addSpacing(6)
 
         first_day_iso = snapshot.profile.first_day_iso
         weekday_row = QHBoxLayout()
-        weekday_row.setContentsMargins(0, 2, 0, 3)
+        weekday_row.setContentsMargins(0, 0, 0, 0)
         weekday_row.setSpacing(0)
         for iso in daily_weekday_iso(first_day_iso):
             label = make_label(
@@ -986,6 +949,7 @@ class DashboardPage(FixedPage):
             label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             weekday_row.addWidget(label, 1)
         panel.body.addLayout(weekday_row)
+        panel.body.addSpacing(3)
         divider_row = QHBoxLayout()
         divider_row.setContentsMargins(1, 0, 1, 0)
         divider_row.addWidget(hline())
@@ -1014,7 +978,7 @@ class DashboardPage(FixedPage):
                     row.addWidget(cell, 1)
                 else:
                     row.addWidget(_BlankCell(), 1)
-            panel.body.addLayout(row)
+            panel.body.addLayout(row, 1)
 
         legend_row = hbox(0, (2, 6, 2, 0))
         legend_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
@@ -1062,8 +1026,12 @@ class DashboardPage(FixedPage):
     def _context_card(
         self, snapshot: HealthSnapshot, state: HealthUiState, today: date, imperial: bool
     ) -> Card:
-        panel = Card(padding=0, margins=(12, 10, 12, 10), spacing=0)
-        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        panel = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        panel.setProperty("designRole", "context")
         inline_kind = state.open_metric if state.open_metric in INLINE_METRICS else None
         if inline_kind is not None:
             panel.body.addWidget(self._inline_metric_block(snapshot, today, imperial, inline_kind))
@@ -1086,29 +1054,28 @@ class DashboardPage(FixedPage):
     ) -> QWidget:
         palette = current_palette()
         holder = QFrame()
-        holder.setObjectName("statTile")
+        holder.setProperty("designRole", "statTile")
         holder.setStyleSheet(
-            f"QFrame#statTile {{ background: {palette.surface_low.name()};"
+            f'QFrame[designRole="statTile"] {{ background: {palette.surface_low.name()};'
             f" border: 1px solid {palette.outline_variant.name()}; border-radius: 8px; }}"
         )
         holder.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        col = vbox(2, (10, 7, 10, 7))
+        col = vbox(2, (10, 8, 10, 8))
+        col.addStretch(1)
         top = hbox(4)
         top.addWidget(IconLabel(icon_name, tint, 13), 0, Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(
-            make_label(label, "labelSmall", "variant", size=10), 0, Qt.AlignmentFlag.AlignVCenter
+            make_label(label, "labelMedium", "variant", size=11), 0, Qt.AlignmentFlag.AlignVCenter
         )
         top.addStretch(1)
-        col.addStretch(1)
         col.addLayout(top)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
-        row.addWidget(
-            make_label(value, "titleLarge", size=17, weight=600, tabular=True),
-            0,
-            Qt.AlignmentFlag.AlignBottom,
+        value_label = _tag(
+            make_label(value, "titleLarge", size=20, weight=600, tabular=True), "tileValue"
         )
+        row.addWidget(value_label, 0, Qt.AlignmentFlag.AlignBottom)
         if unit:
             unit_label = make_label(unit, "labelSmall", "variant", size=10)
             unit_label.setContentsMargins(0, 0, 0, 2)
@@ -1125,7 +1092,7 @@ class DashboardPage(FixedPage):
         self, snapshot: HealthSnapshot, month: YearMonth, imperial: bool
     ) -> QWidget:
         holder = QWidget()
-        col = vbox(6)
+        col = vbox(8)
         holder.setLayout(col)
 
         def in_month(day: date) -> bool:
@@ -1157,8 +1124,9 @@ class DashboardPage(FixedPage):
         )
 
         header = hbox(0)
+        header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(
-            make_label(f"本月概览 · {month.month} 月", "titleSmall", weight=600),
+            _tag(make_label("本月概览", "titleMedium"), "cardTitle"),
             0,
             Qt.AlignmentFlag.AlignVCenter,
         )
@@ -1167,7 +1135,12 @@ class DashboardPage(FixedPage):
             {item.date for item in [*month_daily, *month_sleep, *month_activities]}
         )
         header.addWidget(
-            make_label(f"{days_with_data} 天有记录", "labelSmall", "variant"),
+            _tag(
+                make_label(
+                    f"{month.month} 月 · {days_with_data} 天有记录", "labelMedium", "variant"
+                ),
+                "cardMeta",
+            ),
             0,
             Qt.AlignmentFlag.AlignVCenter,
         )
@@ -1176,7 +1149,7 @@ class DashboardPage(FixedPage):
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(4)
+        grid.setVerticalSpacing(8)
         for c in range(3):
             grid.setColumnStretch(c, 1)
         grid.setRowStretch(0, 1)
@@ -1238,12 +1211,12 @@ class DashboardPage(FixedPage):
         hrv = snapshot.hrv_on(selected)
         activities = snapshot.activities_on(selected)
         holder = QWidget()
-        col = vbox(6)
+        col = vbox(8)
         holder.setLayout(col)
         header = hbox(0)
         header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(
-            make_label(format_date_with_weekday(selected), "titleSmall", weight=600),
+            _tag(make_label(format_date_with_weekday(selected), "titleMedium"), "cardTitle"),
             0,
             Qt.AlignmentFlag.AlignVCenter,
         )
@@ -1259,7 +1232,7 @@ class DashboardPage(FixedPage):
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(4)
+        grid.setVerticalSpacing(8)
         for c in range(3):
             grid.setColumnStretch(c, 1)
         grid.setRowStretch(0, 1)
@@ -1321,6 +1294,7 @@ class DashboardPage(FixedPage):
         col.addLayout(grid, 1)
 
         activity_row = hbox(6)
+        activity_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         activity_row.addWidget(
             make_label("当天运动", "labelSmall", "variant"), 0, Qt.AlignmentFlag.AlignVCenter
         )
@@ -1349,7 +1323,7 @@ class DashboardPage(FixedPage):
     def _inline_metric_block(
         self, snapshot: HealthSnapshot, today: date, imperial: bool, kind: MetricKind
     ) -> QWidget:
-        """内容较少的指标（步数 / 压力 / 呼吸 / 水分 / 强度分钟）在总览页右下角就地展开。"""
+        """内容较少的指标（步数 / 压力 / 呼吸 / 水分 / 强度分钟）在上下文卡片里就地展开。"""
         del imperial
         tint = METRIC_COLORS[kind]
         series = metric_series(snapshot, today, kind, days=14)
@@ -1367,10 +1341,10 @@ class DashboardPage(FixedPage):
         header = hbox(6)
         header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(
-            IconLabel(metric_icon_name(kind), tint, 15), 0, Qt.AlignmentFlag.AlignVCenter
-        )
-        header.addWidget(
-            make_label(f"{metric_title(kind)} · 最近 14 天", "titleSmall", weight=600),
+            _tag(
+                make_label(f"{metric_title(kind)} · 最近 14 天", "titleMedium"),
+                "cardTitle",
+            ),
             0,
             Qt.AlignmentFlag.AlignVCenter,
         )
@@ -1385,11 +1359,10 @@ class DashboardPage(FixedPage):
         value_row.setContentsMargins(0, 0, 0, 0)
         value_row.setSpacing(0)
         value_text = metric_value_text(kind, today_value) if today_value is not None else "—"
-        value_row.addWidget(
-            make_label(value_text, "titleLarge", size=24, weight=700, tabular=True),
-            0,
-            Qt.AlignmentFlag.AlignBottom,
+        value_label = _tag(
+            make_label(value_text, "titleLarge", size=26, weight=700, tabular=True), "inlineValue"
         )
+        value_row.addWidget(value_label, 0, Qt.AlignmentFlag.AlignBottom)
         unit = metric_unit(kind)
         if unit:
             unit_label = make_label(unit, "labelSmall", "variant")
@@ -1403,10 +1376,10 @@ class DashboardPage(FixedPage):
             value_row.addWidget(subtitle_label, 0, Qt.AlignmentFlag.AlignBottom)
         value_row.addStretch(1)
         col.addLayout(value_row)
-        col.addSpacing(2)
+        col.addSpacing(4)
 
         chart = TrendBarChart(series, None, tint, None)
-        chart.setMinimumHeight(52)
+        chart.setMinimumHeight(60)
         chart.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         chart.setAccessibleName(f"最近 14 天{metric_title(kind)}趋势")
         col.addWidget(chart, 1)
@@ -1424,7 +1397,7 @@ class DashboardPage(FixedPage):
             Qt.AlignmentFlag.AlignVCenter,
         )
         col.addLayout(axis)
-        col.addSpacing(4)
+        col.addSpacing(2)
 
         stats_row = hbox(0)
         stats_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
@@ -1444,8 +1417,5 @@ class DashboardPage(FixedPage):
         col.addLayout(stats_row)
         return holder
 
-
-# Local import to keep the top of the file tidy (format helper lives in core.format).
-from health.core.format import format_month_day  # noqa: E402
 
 __all__ = ["MONTH_EPOCH", "DashboardPage", "DayCell"]

@@ -30,6 +30,12 @@ from health.controller import HealthController, HealthUiState, Stage
 from health.core.format import format_date_with_weekday, format_sync_time
 from health.core.metrics import RICH_METRICS, MetricKind, metric_icon_name, metric_title
 from health.ui import launchers
+from health.ui.design import (
+    DEFAULT_WINDOW_HEIGHT,
+    DEFAULT_WINDOW_WIDTH,
+    MIN_WINDOW_HEIGHT,
+    MIN_WINDOW_WIDTH,
+)
 from health.ui.pages.activity_detail import ActivityDetailPage
 from health.ui.pages.base import ScrollPage
 from health.ui.pages.dashboard import DashboardPage
@@ -196,8 +202,8 @@ class MainWindow(QMainWindow):
         self._settings_dialog: SettingsDialog | None = None
 
         self.setWindowTitle("健康")
-        self.setMinimumSize(1024, 760)
-        self.resize(1280, 840)
+        self.setMinimumSize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+        self.resize(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
 
         self.root_stack = QStackedWidget()
         self.setCentralWidget(self.root_stack)

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QVBoxLayout, QWi
 from health.core.format import format_clock_ms
 from health.core.metrics import TrendPoint
 from health.core.model import GeoPoint
+from health.ui.design import CARD_PADDING
 from health.ui.theme import build_font, current_palette
 from health.ui.widgets import Card, make_label
 
@@ -372,7 +373,8 @@ class CurveChartCard(Card):
         description: str = "",
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(parent=parent, padding=14)
+        super().__init__(parent=parent, padding=CARD_PADDING)
+        self.setProperty("designRole", "curveCard")
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._samples = sorted(samples, key=lambda item: item[0])
         self._zone = zone
@@ -384,7 +386,9 @@ class CurveChartCard(Card):
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(10)
-        header.addWidget(make_label(title, "titleMedium"), 0, Qt.AlignmentFlag.AlignVCenter)
+        title_label = make_label(title, "titleMedium")
+        title_label.setProperty("designRole", "cardTitle")
+        header.addWidget(title_label, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addStretch(1)
         self._header_label = make_label(self._header_default, "bodySmall", "variant", tabular=True)
         self._header_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)

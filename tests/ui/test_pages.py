@@ -61,6 +61,16 @@ def _toolbar_subtitle(window) -> str:  # type: ignore[no-untyped-def]
     return window.toolbar.subtitle_label.text()
 
 
+def _clickable_card(widget, accessible_prefix: str) -> Card:  # type: ignore[no-untyped-def]
+    matches = [
+        card
+        for card in widget.findChildren(Card)
+        if card.isVisible() and card.accessibleName().startswith(accessible_prefix)
+    ]
+    assert matches, f"找不到无障碍名以 {accessible_prefix!r} 开头的可点击卡片"
+    return matches[0]
+
+
 def _row(widget, accessible_prefix: str) -> ListRow:  # type: ignore[no-untyped-def]
     matches = [
         row
@@ -85,18 +95,10 @@ def test_dashboard_shows_all_sections_on_one_page(make_window, settle) -> None:
     assert window.toolbar.brand.isVisible() is True
     assert window.toolbar.back_button.isVisible() is False
 
-    # 同一页上同时出现：今日概览横带 / 健康指标趋势 / 运动记录 / 月历 / 本月概览
-    for expected in (
-        "今日概览",
-        "其他指标",
-        "健康指标趋势",
-        "运动记录",
-        "2026年12月",
-        "本月概览 · 12 月",
-    ):
+    # 同一页上同时出现：顶部三张主卡 / 健康指标 / 运动记录 / 月历 / 本月概览
+    for expected in ("步数", "身体电量", "睡眠", "健康指标", "运动记录", "2026年12月", "本月概览"):
         assert _has_text(page, expected), expected
     texts = _texts(page)
-    assert "12月14日 · 周一" in texts
     # 不再有独立的「今日运动」面板，运动只在运动记录表格里出现一次
     assert "今日运动" not in texts
     # 今日概览
@@ -113,27 +115,22 @@ def test_dashboard_shows_all_sections_on_one_page(make_window, settle) -> None:
         "5h 49m",
     ):
         assert _has_text(page, expected), expected
-    # 其他指标
+    # 健康指标：今日数值 + 状态词
     for expected in (
         "静息心率",
         "51",
-        "bpm",
         "HRV",
         "46",
-        "ms",
         "均衡",
         "压力",
         "38",
         "适中",
         "呼吸",
         "16",
-        "次/分",
         "水分",
         "0",
-        "ml",
         "强度分钟",
         "23",
-        "分钟",
     ):
         assert _has_text(page, expected), expected
     assert "血氧" not in texts
@@ -142,8 +139,15 @@ def test_dashboard_shows_all_sections_on_one_page(make_window, settle) -> None:
     selected_cells = [cell for cell in page.findChildren(DayCell) if cell.selected]
     assert [cell.day for cell in selected_cells] == [date(2026, 12, 14)]
     assert len(page.findChildren(RingChart)) == 3
-    # 健康指标趋势表的 6 行（血氧无当日日均值时不出现）
-    assert len(page.findChildren(Sparkline)) == 6
+    # 顶部 3 张主卡走势 + 健康指标表 6 行（血氧无当日日均值时不出现）
+    assert (
+        len([w for w in page.findChildren(Sparkline) if w.property("designRole") == "heroSpark"])
+        == 3
+    )
+    assert (
+        len([w for w in page.findChildren(Sparkline) if w.property("designRole") == "trendSpark"])
+        == 6
+    )
     for prefix in ("静息心率", "HRV", "压力", "呼吸", "水分", "强度分钟"):
         assert _row(page, prefix) is not None
     # 运动记录（表头 + 三条运动都在同一页）
@@ -154,8 +158,8 @@ def test_dashboard_shows_all_sections_on_one_page(make_window, settle) -> None:
     for expected in ("3.87 公里", "5.00 公里", "122 bpm", "148 bpm", "15:32", "25:00"):
         assert _has_text(page, expected), expected
 
-    # 点击今日概览的「步数」行：内容较少的指标在总览页右下角就地展开，不离开总览页
-    _click(_row(page, "步数 2,208"))
+    # 点击顶部「步数」主卡：内容较少的指标在总览页右下角就地展开，不离开总览页
+    _click(_clickable_card(page, "步数 2,208"))
     settle()
     assert controller.state.open_metric == MetricKind.STEPS
     assert isinstance(window._page, DashboardPage)
@@ -167,7 +171,7 @@ def test_dashboard_shows_all_sections_on_one_page(make_window, settle) -> None:
     _click(_icon_button(window._page, "关闭指标详情"))
     settle()
     assert controller.state.open_metric is None
-    assert _has_text(window._page, "本月概览 · 12 月")
+    assert _has_text(window._page, "本月概览")
 
     # 内容丰富的指标（静息心率）作为整窗覆盖层打开，可返回统一总览
     _click(_row(window._page, "静息心率"))
@@ -181,7 +185,7 @@ def test_dashboard_shows_all_sections_on_one_page(make_window, settle) -> None:
     settle()
     assert controller.state.open_metric is None
     assert window._page is page
-    assert _has_text(window._page, "本月概览 · 12 月")
+    assert _has_text(window._page, "本月概览")
 
 
 def test_dashboard_fills_default_window_without_page_scrolling(make_window) -> None:
@@ -199,7 +203,14 @@ def test_dashboard_fills_default_window_without_page_scrolling(make_window) -> N
     window, _controller, _repo = make_window(FakeRepository(snapshot), width=1280, height=840)
     page = window._page
     assert isinstance(page, DashboardPage)
-    assert len(page.findChildren(Sparkline)) == 7
+    assert (
+        len([w for w in page.findChildren(Sparkline) if w.property("designRole") == "heroSpark"])
+        == 3
+    )
+    assert (
+        len([w for w in page.findChildren(Sparkline) if w.property("designRole") == "trendSpark"])
+        == 7
+    )
     # 页面本身不滚动；唯一可滚动的是运动记录列表的内部滚动区
     assert not isinstance(page, ScrollPage)
     assert page.parentWidget() is window.content_stack
@@ -207,8 +218,8 @@ def test_dashboard_fills_default_window_without_page_scrolling(make_window) -> N
     scrolls = page.findChildren(QScrollArea)
     assert len(scrolls) == 1
     assert scrolls[0].verticalScrollBar().maximum() == 0
-    assert _has_text(page, "今日概览") and _has_text(page, "运动记录")
-    assert _has_text(page, "本月概览 · 12 月")
+    assert _has_text(page, "步数") and _has_text(page, "运动记录")
+    assert _has_text(page, "本月概览")
     # 最外层内容底部不超出窗口
     content = page.layout().itemAt(0).widget()
     assert content is not None
@@ -261,7 +272,7 @@ def test_dashboard_inline_metrics_open_in_context_panel(make_window, settle) -> 
     _click(_icon_button(window._page, "关闭指标详情"))
     settle()
     assert controller.state.open_metric is None
-    assert _has_text(window._page, "本月概览 · 12 月")
+    assert _has_text(window._page, "本月概览")
 
     expectations = {
         MetricKind.STEPS: "目标 3,250 步",
@@ -292,7 +303,7 @@ def test_dashboard_inline_metrics_open_in_context_panel(make_window, settle) -> 
         _click(close_button)
         settle()
         assert controller.state.open_metric is None
-        assert _has_text(window._page, "本月概览 · 12 月")
+        assert _has_text(window._page, "本月概览")
         assert isinstance(window._page, DashboardPage)
 
 
@@ -314,7 +325,14 @@ def test_dashboard_shows_spo2_row_when_data_present_and_metric_cards_open_detail
     assert isinstance(page, DashboardPage)
     assert _has_text(page, "血氧") and _has_text(page, "97")
     assert len(page.findChildren(RingChart)) == 3
-    assert len(page.findChildren(Sparkline)) == 7
+    assert (
+        len([w for w in page.findChildren(Sparkline) if w.property("designRole") == "heroSpark"])
+        == 3
+    )
+    assert (
+        len([w for w in page.findChildren(Sparkline) if w.property("designRole") == "trendSpark"])
+        == 7
+    )
 
     # 血氧是内容丰富的指标：点击趋势行打开整窗详情覆盖层
     _click(_row(page, "血氧"))
@@ -382,7 +400,7 @@ def test_dashboard_calendar_selection_and_month_navigation(make_window, settle) 
     assert controller.state.visible_month.month == 12
     page = window._page
     assert _has_text(page, "2026年12月")
-    assert _has_text(page, "本月概览 · 12 月")
+    assert _has_text(page, "本月概览")
     assert _icon_button(page, "下个月").isEnabled() is False
 
 
@@ -562,7 +580,7 @@ def test_metric_detail_rich_kinds_render_their_specific_cards(make_window, settl
         settle()
         assert controller.state.open_metric is None
         assert isinstance(window._page, DashboardPage)
-        assert _has_text(window._page, "本月概览 · 12 月")
+        assert _has_text(window._page, "本月概览")
 
 
 # ---------------------------------------------------------------------------
@@ -656,8 +674,14 @@ def test_activity_detail_strength_activity_hides_zones_and_distance(make_window,
     assert not _has_text(page, "心率区间")
     assert page.findChild(RoutePreview) is None
     assert not _has_text(page, "公里")
-    # 右列只有训练与感受卡时，卡片拉伸铺满整列
-    assert len(page.findChildren(QScrollArea)) == 2
+    # 数据极少的力量训练：整窗单卡封面（主数值 + 统计块），没有滚动区与大块空白
+    assert len(page.findChildren(QScrollArea)) == 0
+    cover = next(
+        c
+        for c in page.findChildren(Card)
+        if c.isVisible() and c.property("designRole") == "activityCover"
+    )
+    assert cover.width() == page.width() - 48 and cover.height() == page.height() - 32
 
 
 # ---------------------------------------------------------------------------
@@ -844,7 +868,7 @@ def test_all_pages_render_and_grab_in_light_and_dark(qt_app, make_window, settle
         settle()
         assert current_palette().dark is (theme == "dark")
         assert isinstance(window._page, DashboardPage)
-        assert _has_text(window._page, "今日概览")
+        assert _has_text(window._page, "步数")
         assert not window.grab().isNull()
 
         for kind in MetricKind:
@@ -860,7 +884,7 @@ def test_all_pages_render_and_grab_in_light_and_dark(qt_app, make_window, settle
             controller.close_metric()
             settle()
             assert isinstance(window._page, DashboardPage)
-            assert _has_text(window._page, "本月概览 · 12 月")
+            assert _has_text(window._page, "本月概览")
         for activity_id in (900002, 900003):
             controller.open_activity(activity_id)
             settle()

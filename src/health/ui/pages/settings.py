@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
 
 from health import __version__
 from health.controller import HealthController, HealthUiState
+from health.ui.design import SETTINGS_PADDING_X, SETTINGS_PADDING_Y, SETTINGS_WIDTH
 from health.ui.pages.base import error_banner_if_needed
 from health.ui.theme import current_palette
 from health.ui.widgets import (
@@ -30,8 +31,10 @@ class SettingsDialog(QDialog):
         self.controller = controller
         self.setWindowTitle("设置")
         self.setModal(True)
-        self.setFixedWidth(640)
-        self._root = vbox(0, (20, 16, 20, 16))
+        self.setFixedWidth(SETTINGS_WIDTH)
+        self._root = vbox(
+            0, (SETTINGS_PADDING_X, SETTINGS_PADDING_Y, SETTINGS_PADDING_X, SETTINGS_PADDING_Y)
+        )
         self.setLayout(self._root)
 
     def render(self, state: HealthUiState) -> None:
@@ -56,7 +59,8 @@ class SettingsDialog(QDialog):
         self._root.addWidget(section)
 
         masked_key = self.controller.masked_api_key() or "—"
-        account = Card(padding=0, margins=(14, 0, 14, 0), spacing=0)
+        account = Card(padding=0, margins=(16, 0, 16, 0), spacing=0)
+        account.setProperty("designRole", "settingsAccount")
         header_row = QWidget()
         header = QHBoxLayout(header_row)
         header.setContentsMargins(0, 10, 0, 10)
@@ -110,7 +114,8 @@ class SettingsDialog(QDialog):
         about_section.setContentsMargins(4, 0, 0, 5)
         self._root.addWidget(about_section)
 
-        about = Card(padding=0, margins=(14, 0, 14, 0), spacing=0)
+        about = Card(padding=0, margins=(16, 0, 16, 0), spacing=0)
+        about.setProperty("designRole", "settingsAbout")
         brand_holder = QWidget()
         brand_row = QHBoxLayout(brand_holder)
         brand_row.setContentsMargins(0, 9, 0, 9)

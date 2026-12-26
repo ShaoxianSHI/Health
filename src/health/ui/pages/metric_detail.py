@@ -42,6 +42,15 @@ from health.core.metrics import (
 )
 from health.core.model import BodyBatteryEvent, HealthSnapshot, SleepRecord
 from health.ui.charts import CurveChartCard, SegmentedBar, TrendBarChart
+from health.ui.design import (
+    CARD_PADDING,
+    DETAIL_HERO_HEIGHT,
+    DETAIL_SPLIT_LEFT,
+    DETAIL_SPLIT_RIGHT,
+    GUTTER,
+    PAGE_MARGIN_X,
+    PAGE_MARGIN_Y,
+)
 from health.ui.pages.base import FixedPage, centered_page
 from health.ui.theme import (
     BODY_BATTERY,
@@ -165,16 +174,20 @@ class MetricDetailPage(FixedPage):
             self._pending_request_kind = kind
             QTimer.singleShot(0, self._request_selected_data)
 
-        outer, column = centered_page(1800, pad_x=20, pad_top=12, pad_bottom=14)
+        outer, column = centered_page(
+            1800, pad_x=PAGE_MARGIN_X, pad_top=PAGE_MARGIN_Y, pad_bottom=PAGE_MARGIN_Y
+        )
 
-        # ---- 顶部主数值条 ----
-        hero = Card(padding=0, margins=(16, 10, 16, 10), spacing=0)
-        hero.setFixedHeight(88)
-        hero.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        hero_row = QHBoxLayout()
+        # ---- 顶部无卡片主数值条（页头，不占卡片背景，避免右侧大片空白卡片）----
+        header = QWidget()
+        header.setProperty("designRole", "metricHeader")
+        header.setFixedHeight(DETAIL_HERO_HEIGHT)
+        header.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        hero_row = QHBoxLayout(header)
         hero_row.setContentsMargins(0, 0, 0, 0)
-        hero_row.setSpacing(18)
+        hero_row.setSpacing(GUTTER)
         value_col = vbox(0)
+        value_col.addStretch(1)
         date_text = (
             f"今日 · {format_date_with_weekday(selected_date)}"
             if selected_date == today
@@ -185,34 +198,33 @@ class MetricDetailPage(FixedPage):
         value_row.setContentsMargins(0, 0, 0, 0)
         value_row.setSpacing(0)
         value_text = metric_value_text(kind, hero_value) if hero_value is not None else "—"
-        value_row.addWidget(
-            make_label(value_text, "displaySmall", weight=600, tabular=True),
-            0,
-            Qt.AlignmentFlag.AlignBottom,
-        )
+        hero_value_label = make_label(value_text, "displaySmall", size=34, weight=700, tabular=True)
+        hero_value_label.setProperty("designRole", "metricHeroValue")
+        value_row.addWidget(hero_value_label, 0, Qt.AlignmentFlag.AlignBottom)
         unit = metric_unit(kind)
         if unit:
             unit_label = make_label(unit, "titleMedium", "variant")
-            unit_label.setContentsMargins(0, 0, 0, 6)
+            unit_label.setContentsMargins(0, 0, 0, 7)
             value_row.addSpacing(6)
             value_row.addWidget(unit_label, 0, Qt.AlignmentFlag.AlignBottom)
         value_row.addStretch(1)
         value_col.addLayout(value_row)
+        value_col.addStretch(1)
         hero_row.addLayout(value_col)
-        hero_row.addSpacing(12)
+        hero_row.addSpacing(GUTTER)
         if subtitle.strip():
             subtitle_label = make_label(subtitle, "bodyMedium", "variant", wrap=True)
             subtitle_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             hero_row.addWidget(subtitle_label, 1, Qt.AlignmentFlag.AlignVCenter)
         else:
             hero_row.addStretch(1)
-        hero.body.addLayout(hero_row)
-        column.addWidget(hero)
-        column.addSpacing(12)
+        column.addWidget(header)
+        column.addSpacing(GUTTER)
 
         # ---- 左列：趋势卡（拉伸） + 区间统计 + 当日/详情统计 ----
         left_widget = QWidget()
-        left_col = vbox(12)
+        left_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        left_col = vbox(GUTTER)
         left_widget.setLayout(left_col)
 
         # 血氧通常只有当天的采样曲线、没有历史日均值：此时不摆空趋势图，
@@ -221,18 +233,21 @@ class MetricDetailPage(FixedPage):
         if spo2_only_today:
             left_col.addWidget(self._spo2_today_card(selected_daily, spo2_samples), 1)
         else:
-            trend_card = Card(padding=0, margins=(14, 12, 14, 10), spacing=0)
+            trend_card = Card(
+                padding=0,
+                margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+                spacing=0,
+            )
+            trend_card.setProperty("designRole", "metricTrend")
             trend_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             trend_header = hbox(8)
-            trend_header.addWidget(
-                make_label("最近 14 天", "titleMedium"), 0, Qt.AlignmentFlag.AlignVCenter
-            )
+            trend_title = make_label("最近 14 天", "titleMedium")
+            trend_title.setProperty("designRole", "cardTitle")
+            trend_header.addWidget(trend_title, 0, Qt.AlignmentFlag.AlignVCenter)
             trend_header.addStretch(1)
-            trend_header.addWidget(
-                make_label("点击柱选择日期", "labelSmall", "variant"),
-                0,
-                Qt.AlignmentFlag.AlignVCenter,
-            )
+            trend_meta = make_label("点击柱选择日期", "labelMedium", "variant")
+            trend_meta.setProperty("designRole", "cardMeta")
+            trend_header.addWidget(trend_meta, 0, Qt.AlignmentFlag.AlignVCenter)
             trend_card.body.addLayout(trend_header)
             trend_card.body.addSpacing(8)
             chart = TrendBarChart(series, selected_date, tint, on_select=self._pick_date)
@@ -250,7 +265,10 @@ class MetricDetailPage(FixedPage):
             left_col.addWidget(trend_card, 1)
 
             if values:
-                summary_card = Card(padding=0, margins=(6, 10, 6, 10))
+                summary_card = Card(
+                    padding=0, margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING)
+                )
+                summary_card.setProperty("designRole", "metricSummary")
                 row = QHBoxLayout()
                 row.setContentsMargins(0, 0, 0, 0)
                 row.setSpacing(0)
@@ -324,7 +342,8 @@ class MetricDetailPage(FixedPage):
 
         # ---- 右列：日内曲线 / 睡眠详情 / 电量事件 ----
         right_widget = QWidget()
-        right_col = vbox(12)
+        right_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        right_col = vbox(GUTTER)
         right_widget.setLayout(right_col)
 
         if kind == MetricKind.SLEEP:
@@ -363,9 +382,9 @@ class MetricDetailPage(FixedPage):
     def _split(left: QWidget, right: QWidget) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(12)
-        row.addWidget(left, 44)
-        row.addWidget(right, 56)
+        row.setSpacing(GUTTER)
+        row.addWidget(left, DETAIL_SPLIT_LEFT)
+        row.addWidget(right, DETAIL_SPLIT_RIGHT)
         return row
 
     # ------------------------------------------------------------------ 卡片
@@ -376,6 +395,7 @@ class MetricDetailPage(FixedPage):
         unit = metric_unit(kind)
         spoken = f"{description} {metric_value_text(kind, value)} {unit or ''}".strip()
         holder = QWidget()
+        holder.setProperty("designRole", "summaryStat")
         col = vbox(0)
         col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         col.addWidget(IconLabel(icon_name, tint, 15), 0, Qt.AlignmentFlag.AlignHCenter)
@@ -403,16 +423,21 @@ class MetricDetailPage(FixedPage):
 
     def _spo2_today_card(self, daily, samples: list[float]) -> Card:
         tint = METRIC_COLORS[MetricKind.SPO2]
-        card = Card(padding=0, margins=(14, 12, 14, 12), spacing=0)
+        card = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        card.setProperty("designRole", "metricSpo2Today")
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         header = hbox(0)
-        header.addWidget(make_label("当日血氧", "titleMedium"), 0, Qt.AlignmentFlag.AlignVCenter)
+        title_label = make_label("当日血氧", "titleMedium")
+        title_label.setProperty("designRole", "cardTitle")
+        header.addWidget(title_label, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addStretch(1)
-        header.addWidget(
-            make_label("来自 Garmin 小时采样", "labelSmall", "variant"),
-            0,
-            Qt.AlignmentFlag.AlignVCenter,
-        )
+        meta_label = make_label("来自 Garmin 小时采样", "labelMedium", "variant")
+        meta_label.setProperty("designRole", "cardMeta")
+        header.addWidget(meta_label, 0, Qt.AlignmentFlag.AlignVCenter)
         card.body.addLayout(header)
         card.body.addSpacing(10)
 
@@ -471,23 +496,24 @@ class MetricDetailPage(FixedPage):
         palette = current_palette()
         tile = QFrame()
         tile.setObjectName("statTile")
+        tile.setProperty("designRole", "statTile")
         tile.setStyleSheet(
             f"QFrame#statTile {{ background: {palette.surface_low.name()};"
             f" border: 1px solid {palette.outline_variant.name()}; border-radius: 8px; }}"
         )
         tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        col = vbox(4, (14, 10, 14, 10))
-        col.addStretch(1)
-        top = hbox(5)
-        top.addWidget(IconLabel(icon_name, tint, 15), 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addWidget(make_label(label, "bodySmall", "variant"), 0, Qt.AlignmentFlag.AlignVCenter)
+        col = vbox(4, (16, 14, 16, 14))
+        top = hbox(6)
+        top.addWidget(IconLabel(icon_name, tint, 16), 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(make_label(label, "bodyMedium", "variant"), 0, Qt.AlignmentFlag.AlignVCenter)
         top.addStretch(1)
         col.addLayout(top)
+        col.addStretch(1)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
         row.addWidget(
-            make_label(value, "titleLarge", size=24, weight=600, tabular=True),
+            make_label(value, "titleLarge", size=28, weight=700, tabular=True),
             0,
             Qt.AlignmentFlag.AlignBottom,
         )
@@ -498,22 +524,29 @@ class MetricDetailPage(FixedPage):
             row.addWidget(unit_label, 0, Qt.AlignmentFlag.AlignBottom)
         row.addStretch(1)
         col.addLayout(row)
-        col.addStretch(1)
         tile.setLayout(col)
         tile.setAccessibleName(f"{label} {value} {unit or ''}".strip())
         return tile
 
     @staticmethod
     def _stats_card(title: str, stats: list[StatItem], columns: int = 3) -> Card:
-        card = Card(padding=0, margins=(14, 12, 14, 12), spacing=0)
-        card.body.addWidget(make_label(title, "titleMedium"))
+        card = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        card.setProperty("designRole", "metricStats")
+        title_label = make_label(title, "titleMedium")
+        title_label.setProperty("designRole", "cardTitle")
+        card.body.addWidget(title_label)
         card.body.addSpacing(8)
         card.body.addWidget(StatGrid(stats, columns=columns))
         return card
 
     @staticmethod
     def _placeholder_card(text: str) -> Card:
-        card = Card(padding=14, spacing=0)
+        card = Card(padding=CARD_PADDING, spacing=0)
+        card.setProperty("designRole", "metricPlaceholder")
         card.body.addWidget(
             make_label(text, "bodySmall", "variant", align=Qt.AlignmentFlag.AlignCenter), 1
         )
@@ -521,9 +554,16 @@ class MetricDetailPage(FixedPage):
 
     def _sleep_detail_card(self, sleep: SleepRecord) -> Card:
         palette = current_palette()
-        card = Card(padding=0, margins=(14, 12, 14, 12), spacing=0)
+        card = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        card.setProperty("designRole", "metricSleepDetail")
         header = hbox(0)
-        header.addWidget(make_label("睡眠详情", "titleMedium"), 1, Qt.AlignmentFlag.AlignVCenter)
+        title_label = make_label("睡眠详情", "titleMedium")
+        title_label.setProperty("designRole", "cardTitle")
+        header.addWidget(title_label, 1, Qt.AlignmentFlag.AlignVCenter)
         if sleep.start is not None and sleep.end is not None:
             header.addWidget(
                 IconLabel("schedule", palette.on_surface_variant, 13, accessible_name="睡眠时段"),
@@ -622,6 +662,7 @@ class MetricDetailPage(FixedPage):
     def _score_factor(icon_name: str, label: str, qualifier: str | None, tint: QColor) -> QWidget:
         spoken = f"{label} {sleep_score_label(None, qualifier) if qualifier else '暂无'}"
         holder = QWidget()
+        holder.setProperty("designRole", "summaryStat")
         col = vbox(0)
         col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         col.addWidget(IconLabel(icon_name, tint, 15), 0, Qt.AlignmentFlag.AlignHCenter)
@@ -652,12 +693,17 @@ class MetricDetailPage(FixedPage):
                 float(sleep.total_minutes) if sleep and sleep.total_minutes is not None else None
             )
             points.append(TrendPoint(date=day, value=value))
-        card = Card(padding=0, margins=(14, 12, 14, 10), spacing=0)
+        card = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        card.setProperty("designRole", "metricSleepTrend")
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         header = hbox(8)
-        header.addWidget(
-            make_label("睡眠时长 · 最近 14 天", "titleMedium"), 0, Qt.AlignmentFlag.AlignVCenter
-        )
+        title_label = make_label("睡眠时长 · 最近 14 天", "titleMedium")
+        title_label.setProperty("designRole", "cardTitle")
+        header.addWidget(title_label, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addStretch(1)
         durations = [point.value for point in points if point.value is not None]
         if durations:
@@ -883,11 +929,17 @@ class MetricDetailPage(FixedPage):
 
     def _body_battery_events_card(self, events, zone) -> Card:
         palette = current_palette()
-        card = Card(padding=0, margins=(14, 12, 14, 10), spacing=0)
+        card = Card(
+            padding=0,
+            margins=(CARD_PADDING, CARD_PADDING, CARD_PADDING, CARD_PADDING),
+            spacing=0,
+        )
+        card.setProperty("designRole", "metricEvents")
 
         header = hbox(7)
-        header.addWidget(IconLabel("bolt_fill", BODY_BATTERY, 16), 0, Qt.AlignmentFlag.AlignVCenter)
-        header.addWidget(make_label("电量事件", "titleMedium"), 0, Qt.AlignmentFlag.AlignVCenter)
+        events_title = make_label("电量事件", "titleMedium")
+        events_title.setProperty("designRole", "cardTitle")
+        header.addWidget(events_title, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addStretch(1)
         header.addWidget(
             make_label(f"{len(events)} 项", "labelSmall", "variant"),

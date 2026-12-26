@@ -9,26 +9,42 @@ from health.controller import HealthController, HealthUiState
 from health.ui.widgets import SyncErrorBanner, make_scroll_area, vbox
 
 
+class _CenteredHost(QWidget):
+    """让内容列在窗口内恰好占满 ``min(窗口宽度, max_width)`` 并水平居中。
+
+    不能用 ``stretch + widget + stretch`` 分配剩余空间：窗口窄于 max_width 时两侧
+    stretch 也会分走宽度，导致实际左右边距大于设计值、栅格列宽不再是整数。
+    """
+
+    def __init__(self, max_width: int, inner: QWidget) -> None:
+        super().__init__()
+        self._max_width = max_width
+        self._row = QHBoxLayout(self)
+        self._row.setContentsMargins(0, 0, 0, 0)
+        self._row.setSpacing(0)
+        self._row.addWidget(inner, 1)
+
+    def resizeEvent(self, event) -> None:  # type: ignore[no-untyped-def]  # noqa: N802
+        excess = max(0, self.width() - self._max_width)
+        left = excess // 2
+        self._row.setContentsMargins(left, 0, excess - left, 0)
+        super().resizeEvent(event)
+
+
 def centered_page(
     max_width: int,
     *,
     pad_x: int = 24,
     pad_top: int = 16,
-    pad_bottom: int = 32,
+    pad_bottom: int = 16,
 ) -> tuple[QWidget, QVBoxLayout]:
     """返回（外层容器，内容列布局）：内容列随窗口伸缩，最大宽度 ``max_width`` 且水平居中。"""
-    outer = QWidget()
-    row = QHBoxLayout(outer)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(0)
-    row.addStretch(1)
     inner = QWidget()
     inner.setMaximumWidth(max_width)
     inner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
     column = vbox(0, (pad_x, pad_top, pad_x, pad_bottom))
     inner.setLayout(column)
-    row.addWidget(inner, 100)
-    row.addStretch(1)
+    outer = _CenteredHost(max_width, inner)
     return outer, column
 
 
