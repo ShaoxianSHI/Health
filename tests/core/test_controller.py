@@ -9,7 +9,6 @@ from health.controller import (
     SESSION_EXPIRED_NOTICE,
     HealthController,
     HealthUiState,
-    MainTab,
     Stage,
     connect_error_message,
     first_date_with_data,
@@ -90,7 +89,6 @@ def test_connect_success_enters_ready_and_syncs_thirty_days(tmp_path) -> None:
     assert state.onboarding_connecting is False
     assert state.onboarding_error is None
     assert state.onboarding_can_dismiss is False
-    assert state.selected_tab == MainTab.HEALTH
     assert state.selected_date == FIXED_TODAY
     assert state.visible_month == YearMonth(2026, 12)
     assert state.is_syncing is False
@@ -311,8 +309,6 @@ def test_navigation_overlays_and_replace_key_flow(tmp_path) -> None:
     controller, _repo, _stub, _credentials, _cache = connected_controller(tmp_path)
     original_snapshot = controller.state.snapshot
 
-    controller.select_tab(MainTab.SPORTS)
-    assert controller.state.selected_tab == MainTab.SPORTS
     controller.open_metric(MetricKind.SLEEP)
     assert controller.state.open_metric == MetricKind.SLEEP
     assert controller.state.show_settings is False
@@ -332,8 +328,6 @@ def test_navigation_overlays_and_replace_key_flow(tmp_path) -> None:
     controller.open_activity(900002)
     controller.close_activity()
     assert controller.state.open_activity_id is None
-    controller.select_tab(MainTab.HEALTH)
-    assert controller.state.selected_tab == MainTab.HEALTH
 
     controller.start_replace_key()
     state = controller.state
@@ -355,9 +349,10 @@ def test_navigation_overlays_and_replace_key_flow(tmp_path) -> None:
 def test_show_month_loads_uncovered_month_and_clamps_future(tmp_path) -> None:
     controller, _repo, stub, _credentials, _cache = connected_controller(tmp_path)
     stub.calls.clear()
-    controller.select_tab(MainTab.CALENDAR)
-    # 进入日历时，已加载的 11/15–12/14 覆盖 12 月整月（月初..今天），不额外请求。
-    assert controller.state.selected_tab == MainTab.CALENDAR
+    # 已加载的 11/15–12/14 覆盖 12 月（月初..今天），月历面板初始化不额外请求。
+    controller.ensure_month_loaded()
+    assert controller.state.visible_month == YearMonth(2026, 12)
+    assert controller.state.selected_date == FIXED_TODAY
     assert [call for call in stub.calls if call[0] == "daily"] == []
 
     controller.show_month(YearMonth(2026, 11))
@@ -388,6 +383,31 @@ def test_show_month_loads_uncovered_month_and_clamps_future(tmp_path) -> None:
     assert [call for call in stub.calls if call[0] == "daily"] == [
         ("daily", date(2026, 10, 1), date(2026, 10, 31))
     ]
+
+
+def test_ensure_month_loaded_refetches_uncovered_month_without_changing_selection(tmp_path) -> None:
+    controller, _repo, stub, _credentials, _cache = connected_controller(tmp_path)
+    stub.fail_methods.add("fetch_daily_summaries")
+    controller.show_month(YearMonth(2026, 10))
+    state = controller.state
+    assert state.visible_month == YearMonth(2026, 10)
+    assert state.selected_date == date(2026, 10, 1)
+    assert state.sync_error is not None
+
+    stub.fail_methods.clear()
+    stub.calls.clear()
+    controller.ensure_month_loaded()
+    assert [call for call in stub.calls if call[0] == "daily"] == [
+        ("daily", date(2026, 10, 1), date(2026, 10, 31))
+    ]
+    state = controller.state
+    assert state.visible_month == YearMonth(2026, 10)
+    assert state.selected_date == date(2026, 10, 1)
+    assert state.sync_error is None
+    # 已覆盖后再次调用不会重复请求，也不会触发状态更新循环。
+    stub.calls.clear()
+    controller.ensure_month_loaded()
+    assert stub.calls == []
 
 
 def test_first_date_with_data_prefers_earliest_across_types() -> None:

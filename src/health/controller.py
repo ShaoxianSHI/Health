@@ -46,12 +46,6 @@ class Stage(StrEnum):
     FATAL_ERROR = "fatal_error"
 
 
-class MainTab(StrEnum):
-    HEALTH = "health"
-    SPORTS = "sports"
-    CALENDAR = "calendar"
-
-
 @dataclass(frozen=True)
 class HealthUiState:
     stage: Stage = Stage.LOADING
@@ -62,7 +56,6 @@ class HealthUiState:
     onboarding_error: str | None = None
     onboarding_can_dismiss: bool = False
     onboarding_notice: str | None = None
-    selected_tab: MainTab = MainTab.HEALTH
     selected_date: date | None = None
     visible_month: YearMonth | None = None
     open_activity_id: int | None = None
@@ -299,7 +292,6 @@ class HealthController(QObject):
                 replace(
                     HealthUiState(stage=Stage.READY),
                     snapshot=fresh,
-                    selected_tab=MainTab.HEALTH,
                     selected_date=today,
                     visible_month=YearMonth.from_date(today),
                 )
@@ -463,15 +455,6 @@ class HealthController(QObject):
 
     # ------------------------------------------------------------------ 导航与选择
 
-    def select_tab(self, tab: MainTab) -> None:
-        self._update(selected_tab=tab, show_settings=False, open_metric=None, open_activity_id=None)
-        if tab == MainTab.CALENDAR and self._state.stage == Stage.READY:
-            snapshot = self._state.snapshot
-            if snapshot is not None:
-                today = today_for(snapshot, self._now_millis())
-                target = self._state.visible_month or YearMonth.from_date(today)
-                self.show_month(target)
-
     def select_date(self, day: date) -> None:
         self._update(selected_date=day)
 
@@ -495,6 +478,34 @@ class HealthController(QObject):
             return
         if snapshot is not None and snapshot.covers(from_date, to_date):
             return
+        self.request_sync(snapshot, DateRange(from_date, to_date), False)
+
+    def ensure_month_loaded(self) -> None:
+        """统一首页的月历面板：当前可见月份尚未被缓存覆盖时补拉整月（不改变已有选择）。"""
+        current = self._state
+        if current.stage != Stage.READY:
+            return
+        snapshot = current.snapshot
+        today = today_for(snapshot, self._now_millis())
+        current_month = YearMonth.from_date(today)
+        target = current.visible_month or current_month
+        if target > current_month:
+            target = current_month
+        from_date = target.first_day()
+        to_date = min(target.last_day(), today)
+        if from_date > to_date:
+            return
+        if snapshot is not None and snapshot.covers(from_date, to_date):
+            return
+        selected = current.selected_date
+        if selected is None or YearMonth.from_date(selected) != target:
+            if target == current_month:
+                next_selected = today
+            else:
+                next_selected = first_date_with_data(snapshot, target) or target.at_day(1)
+            self._update(visible_month=target, selected_date=next_selected)
+        elif current.visible_month != target:
+            self._update(visible_month=target)
         self.request_sync(snapshot, DateRange(from_date, to_date), False)
 
     def go_to_today(self) -> None:
@@ -654,7 +665,6 @@ __all__ = [
     "SESSION_EXPIRED_NOTICE",
     "HealthController",
     "HealthUiState",
-    "MainTab",
     "SerialExecutor",
     "Stage",
     "connect_error_message",

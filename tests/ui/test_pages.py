@@ -1,4 +1,4 @@
-"""主窗口与各页面的离屏交互测试：以���实状态为纯函数，点击走真实控件事件。"""
+"""主窗口与统一总览页 / 二级页面的离屏交互测试（真实控件事件）。"""
 
 from __future__ import annotations
 
@@ -9,18 +9,16 @@ from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QLabel
 
-from health.controller import INVALID_KEY_MESSAGE, MainTab, Stage
+from health.controller import INVALID_KEY_MESSAGE, Stage
 from health.core.garmin.api import ErrorKind, GarminApiError
-from health.core.metrics import MetricKind
+from health.core.metrics import MetricKind, metric_title
 from health.ui.charts import RoutePreview, Sparkline, TrendBarChart
 from health.ui.main_window import MainWindow
 from health.ui.pages.activity_detail import ActivityDetailPage
-from health.ui.pages.calendar import CalendarPage, DayCell
-from health.ui.pages.health import HealthPage
+from health.ui.pages.dashboard import DashboardPage, DayCell
 from health.ui.pages.metric_detail import MetricDetailPage
 from health.ui.pages.onboarding import OnboardingPage
 from health.ui.pages.settings import SettingsPage
-from health.ui.pages.sports import SportsPage
 from health.ui.pages.status import FatalErrorPage, LoadingPage
 from health.ui.theme import current_palette
 from health.ui.widgets import Button, Card, ChipButton, IconButton, ListRow, Pill, RingChart
@@ -61,25 +59,51 @@ def _toolbar_subtitle(window) -> str:  # type: ignore[no-untyped-def]
     return window.toolbar.subtitle_label.text()
 
 
+def _row(widget, accessible_prefix: str) -> ListRow:  # type: ignore[no-untyped-def]
+    matches = [
+        row
+        for row in widget.findChildren(ListRow)
+        if row.accessibleName().startswith(accessible_prefix)
+    ]
+    assert matches, f"找不到无障碍名以 {accessible_prefix!r} 开头的列表行"
+    return matches[0]
+
+
 # ---------------------------------------------------------------------------
-# 健康页
+# 统一总览页
 # ---------------------------------------------------------------------------
 
 
-def test_health_page_shows_today_rings_metrics_and_activity(make_window) -> None:
+def test_dashboard_shows_all_sections_on_one_page(make_window) -> None:
     window, controller, _repo = make_window(FakeRepository(make_snapshot()))
     page = window._page
-    assert isinstance(page, HealthPage)
+    assert isinstance(page, DashboardPage)
     assert _toolbar_title(window) == "健康"
     assert _toolbar_subtitle(window) == "12月14日 · 周一"
-    # 三圆环
-    rings = page.findChildren(RingChart)
-    assert len(rings) == 3
-    for expected in ("2,208", "目标 3,250", "22", "/100", "最高 84", "72", "5h 49m"):
+    assert window.toolbar.brand.isVisible() is True
+    assert window.toolbar.back_button.isVisible() is False
+
+    # 同一页上同时出现：今日概览 / 健康指标 / 月历 / 今日运动 / 运动记录 / 选中日检查器
+    for expected in ("今日概览", "健康指标", "2026年12月", "今日运动", "运动记录"):
         assert _has_text(page, expected), expected
-    # 指标卡
+    texts = _texts(page)
+    assert "12月14日 · 周一" in texts
+    # 今日概览
     for expected in (
-        "健康指标",
+        "步数",
+        "2,208",
+        "目标 3,250 步",
+        "身体电量",
+        "22",
+        "/100",
+        "最高 84",
+        "睡眠",
+        "72",
+        "5h 49m",
+    ):
+        assert _has_text(page, expected), expected
+    # 健康指标
+    for expected in (
         "静息心率",
         "51",
         "bpm",
@@ -101,20 +125,48 @@ def test_health_page_shows_today_rings_metrics_and_activity(make_window) -> None
         "分钟",
     ):
         assert _has_text(page, expected), expected
-    # 血氧无数据时不出现
-    assert not any(label == "血氧" for label in _texts(page))
+    assert "血氧" not in texts
+    # 月历
+    assert len(page.findChildren(DayCell)) == 31
+    selected_cells = [cell for cell in page.findChildren(DayCell) if cell.selected]
+    assert [cell.day for cell in selected_cells] == [date(2026, 12, 14)]
+    assert len(page.findChildren(RingChart)) == 3
     assert len(page.findChildren(Sparkline)) == 3
-    # 今日运动
-    assert _has_text(page, "今日运动") and _has_text(page, "骑行") and _has_text(page, "3.87 公里")
-    assert _has_text(page, "15:32")
-    # 点击静息心率指标卡进入详情
-    card = next(c for c in page.findChildren(Card) if c.accessibleName() == "静息心率")
-    _click(card)
-    assert controller.state.open_metric == MetricKind.RESTING_HEART_RATE
+    # 运动记录（表头 + 三条运动都在同一页）
+    for expected in ("日期", "时间", "距离", "用时", "心率", "效果", "3 次 · 1.2 小时 · 8.9 公里"):
+        assert _has_text(page, expected), expected
+    for name in ("骑行 20:07", "晨跑 07:15", "力量训练 18:00"):
+        assert _row(page, name) is not None
+    for expected in ("3.87 公里", "5.00 公里", "122 bpm", "148 bpm", "15:32", "25:00"):
+        assert _has_text(page, expected), expected
+    # 选中日检查器里有当天运动
+    assert "当天运动" in texts
+
+    # 点击今日概览的「步数」行进入指标详情，再返回统一总览
+    _click(_row(page, "步数 2,208"))
+    assert controller.state.open_metric == MetricKind.STEPS
     assert isinstance(window._page, MetricDetailPage)
+    assert _toolbar_title(window) == "步数"
+    _click(window.toolbar.back_button)
+    assert controller.state.open_metric is None
+    assert window._page is page
 
 
-def test_health_page_hides_spo2_when_missing_and_shows_when_present(make_window) -> None:
+def test_dashboard_fills_default_window_without_scrolling(make_window) -> None:
+    window, _controller, _repo = make_window(
+        FakeRepository(make_snapshot()), width=1280, height=840
+    )
+    page = window._page
+    assert isinstance(page, DashboardPage)
+    bar = page.scroll.verticalScrollBar()
+    assert bar.maximum() == 0, f"统一总览在默认窗口下不应需要纵向滚动（max={bar.maximum()}）"
+    # 两行三列面板在同一行上等高对齐
+    assert _has_text(page, "今日概览") and _has_text(page, "运动记录")
+
+
+def test_dashboard_shows_spo2_row_when_data_present_and_metric_cards_open_detail(
+    make_window,
+) -> None:
     from dataclasses import replace
 
     snapshot = make_snapshot()
@@ -127,111 +179,31 @@ def test_health_page_hides_spo2_when_missing_and_shows_when_present(make_window)
             updated_daily if item.date == date(2026, 12, 14) else item for item in snapshot.daily
         ),
     )
-    window, _controller, _repo = make_window(FakeRepository(snapshot))
+    window, controller, _repo = make_window(FakeRepository(snapshot))
     page = window._page
-    assert isinstance(page, HealthPage)
+    assert isinstance(page, DashboardPage)
     assert _has_text(page, "血氧") and _has_text(page, "97")
     assert len(page.findChildren(RingChart)) == 3
     assert len(page.findChildren(Sparkline)) == 4
 
-
-def test_sync_error_banner_and_header_retry(make_window) -> None:
-    repo = FakeRepository(make_snapshot())
-    window, controller, _repo = make_window(repo)
-    repo.sync_error = GarminApiError(ErrorKind.NETWORK)
-    controller.refresh()
-    page = window._page
-    assert isinstance(page, HealthPage)
-    assert controller.state.sync_error == "无法连接 Garmin，请检查网络后重试。"
-    assert _has_text(page, "无法连接 Garmin，请检查网络后重试。")
-    assert window.toolbar.error_retry.isVisible() is True
-    assert window.toolbar.status_label.text() == "同步失败"
-    repo.sync_error = None
-    _click(window.toolbar.error_retry)
-    assert controller.state.sync_error is None
-    assert not _has_text(window._page, "无法连接 Garmin，请检查网络后重试。")
-    assert window.toolbar.error_retry.isVisible() is False
-    assert window.toolbar.status_label.text().startswith("已同步")
-
-
-# ---------------------------------------------------------------------------
-# 运动页
-# ---------------------------------------------------------------------------
-
-
-def test_sports_page_summary_filter_and_activity_navigation(make_window) -> None:
-    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
-    controller.select_tab(MainTab.SPORTS)
-    page = window._page
-    assert isinstance(page, SportsPage)
-    assert _toolbar_title(window) == "运动"
-    assert _has_text(page, "今天") and _has_text(page, "昨天")
-    for expected in ("3", "次", "1.2", "小时", "8.9", "公里"):
-        assert _has_text(page, expected), expected
-    for expected in (
-        "骑行",
-        "晨跑",
-        "力量训练",
-        "3.87 公里",
-        "5.00 公里",
-        "15:32",
-        "25:00",
-        "122 bpm",
-        "148 bpm",
-    ):
-        assert _has_text(page, expected), expected
-
-    strength_chip = next(chip for chip in page.findChildren(ChipButton) if chip.text() == "力量")
-    _click(strength_chip)
-    page = window._page
-    assert isinstance(page, SportsPage)
-    for expected in ("1", "30", "分钟", "力量训练"):
-        assert _has_text(page, expected), expected
-    assert not _has_text(page, "晨跑")
-
-    row = next(r for r in page.findChildren(ListRow) if r.accessibleName().startswith("力量训练"))
-    _click(row)
-    assert controller.state.open_activity_id == 900003
-    assert isinstance(window._page, ActivityDetailPage)
-    assert _toolbar_title(window) == "运动详情"
+    card = next(c for c in page.findChildren(Card) if c.accessibleName() == "静息心率")
+    _click(card)
+    assert controller.state.open_metric == MetricKind.RESTING_HEART_RATE
+    assert isinstance(window._page, MetricDetailPage)
+    assert _toolbar_title(window) == "静息心率"
+    assert window.toolbar.icon.isVisible() is True
     _click(window.toolbar.back_button)
-    assert controller.state.open_activity_id is None
-    assert isinstance(window._page, SportsPage)
-    # 返回后筛选仍停留在「力量」
-    assert not _has_text(window._page, "晨跑")
+    assert controller.state.open_metric is None
+    assert isinstance(window._page, DashboardPage)
 
 
-def test_sports_empty_state_for_filter(make_window) -> None:
-    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
-    controller.select_tab(MainTab.SPORTS)
-    page = window._page
-    yoga_chip = next(chip for chip in page.findChildren(ChipButton) if chip.text() == "其他")
-    _click(yoga_chip)
-    assert _has_text(window._page, "这个分类下还没有记录")
-    assert _has_text(window._page, "0") and _has_text(window._page, "次")
-
-
-# ---------------------------------------------------------------------------
-# 日历页
-# ---------------------------------------------------------------------------
-
-
-def test_calendar_month_grid_selection_and_navigation(make_window) -> None:
+def test_dashboard_calendar_selection_and_month_navigation(make_window, settle) -> None:
     repo = FakeRepository(make_snapshot())
     window, controller, _repo = make_window(repo)
-    controller.select_tab(MainTab.CALENDAR)
     page = window._page
-    assert isinstance(page, CalendarPage)
-    cells = page.findChildren(DayCell)
-    assert len(cells) == 31
-    assert _has_text(page, "2026年12月")
-    assert _has_text(page, "12月14日 · 周一")
-    # 今天默认选中；选中日摘要 + 当天运动
-    assert _has_text(page, "2,208") and _has_text(page, "5h 49m") and _has_text(page, "骑行")
-    selected_cells = [cell for cell in cells if cell.selected]
-    assert [cell.day for cell in selected_cells] == [date(2026, 12, 14)]
+    assert isinstance(page, DashboardPage)
 
-    # 点选 13 日
+    cells = page.findChildren(DayCell)
     cell_13 = next(cell for cell in cells if cell.day == date(2026, 12, 13))
     _click(cell_13)
     assert controller.state.selected_date == date(2026, 12, 13)
@@ -245,29 +217,94 @@ def test_calendar_month_grid_selection_and_navigation(make_window) -> None:
     _click(cell_15)
     assert controller.state.selected_date == date(2026, 12, 13)
 
-    # 上个月：未缓存 → 触发按需同步，月历切到 11 月
+    # 上个月：未缓存 → 按整月补拉，月历切到 11 月并选中最早有数据的一天
     _click(_icon_button(page, "上个月"))
+    settle()
     assert (
         controller.state.visible_month.year == 2026 and controller.state.visible_month.month == 11
     )
     assert (date(2026, 11, 1), date(2026, 11, 30)) in repo.sync_calls
-    assert _has_text(window._page, "2026年11月")
-    # 11 月里最早有数据的是 11/30（快照只额外补了最近 14 天：12/1–12/14）。
     assert controller.state.selected_date == date(2026, 11, 30)
-    assert _has_text(window._page, "11月30日 · 周一")
-    assert not _has_text(window._page, "当天运动")
+    page = window._page
+    assert _has_text(page, "2026年11月")
+    assert _has_text(page, "11月30日 · 周一")
+    assert "当天运动" not in _texts(page)
 
     # 回到今天
-    _click(_button_by_text(window._page, "今天"))
+    _click(_button_by_text(page, "今天"))
+    settle()
     assert controller.state.selected_date == date(2026, 12, 14)
     assert controller.state.visible_month.month == 12
     page = window._page
     assert _has_text(page, "2026年12月")
-    # 下个月按钮在当月不可用
-    next_button = _icon_button(page, "下个月")
-    assert next_button.isEnabled() is False
-    prev_button = _icon_button(page, "上个月")
-    assert prev_button.isEnabled() is True
+    assert _icon_button(page, "下个月").isEnabled() is False
+
+
+def test_dashboard_sports_filter_and_activity_navigation(make_window) -> None:
+    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
+    page = window._page
+    assert isinstance(page, DashboardPage)
+
+    strength_chip = next(chip for chip in page.findChildren(ChipButton) if chip.text() == "力量")
+    _click(strength_chip)
+    page = window._page
+    assert isinstance(page, DashboardPage)
+    assert _has_text(page, "1 次 · 30 分钟 · 0.0 公里")
+    assert _row(page, "力量训练 18:00") is not None
+    assert not [
+        row for row in page.findChildren(ListRow) if row.accessibleName().startswith("晨跑")
+    ]
+
+    # 筛选状态下打开运动详情，再返回：筛选保持
+    _click(_row(page, "力量训练 18:00"))
+    assert controller.state.open_activity_id == 900003
+    assert isinstance(window._page, ActivityDetailPage)
+    assert _toolbar_title(window) == "运动详情"
+    _click(window.toolbar.back_button)
+    assert controller.state.open_activity_id is None
+    assert isinstance(window._page, DashboardPage)
+    assert not [
+        row for row in window._page.findChildren(ListRow) if row.accessibleName().startswith("晨跑")
+    ]
+
+    other_chip = next(
+        chip for chip in window._page.findChildren(ChipButton) if chip.text() == "其他"
+    )
+    _click(other_chip)
+    page = window._page
+    assert _has_text(page, "这个分类下还没有记录")
+    assert _has_text(page, "0 次 · 0 分钟 · 0.0 公里")
+
+    all_chip = next(chip for chip in page.findChildren(ChipButton) if chip.text() == "全部")
+    _click(all_chip)
+    page = window._page
+    assert _row(page, "骑行 20:07") is not None
+    assert _row(page, "晨跑 07:15") is not None
+    assert _row(page, "力量训练 18:00") is not None
+
+    # 点击骑行（今日运动 / 运动记录中的任意一行）进入 900002
+    _click(_row(page, "骑行 20:07"))
+    assert controller.state.open_activity_id == 900002
+    assert isinstance(window._page, ActivityDetailPage)
+
+
+def test_sync_error_banner_and_toolbar_retry(make_window) -> None:
+    repo = FakeRepository(make_snapshot())
+    window, controller, _repo = make_window(repo)
+    repo.sync_error = GarminApiError(ErrorKind.NETWORK)
+    controller.refresh()
+    page = window._page
+    assert isinstance(page, DashboardPage)
+    assert controller.state.sync_error == "无法连接 Garmin，请检查网络后重试。"
+    assert _has_text(page, "无法连接 Garmin，请检查网络后重试。")
+    assert window.toolbar.error_retry.isVisible() is True
+    assert window.toolbar.status_label.text() == "同步失败"
+    repo.sync_error = None
+    _click(window.toolbar.error_retry)
+    assert controller.state.sync_error is None
+    assert not _has_text(window._page, "无法连接 Garmin，请检查网络后重试。")
+    assert window.toolbar.error_retry.isVisible() is False
+    assert window.toolbar.status_label.text().startswith("已同步")
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +345,7 @@ def test_metric_detail_bar_click_selects_date_and_requests_series(make_window, s
 
     _click(window.toolbar.back_button)
     assert controller.state.open_metric is None
-    assert isinstance(window._page, HealthPage)
+    assert isinstance(window._page, DashboardPage)
 
 
 def test_metric_detail_kinds_render_their_specific_cards(make_window) -> None:
@@ -336,10 +373,11 @@ def test_metric_detail_kinds_render_their_specific_cards(make_window) -> None:
         controller.open_metric(kind)
         page = window._page
         assert isinstance(page, MetricDetailPage)
-        assert _toolbar_title(window)
+        assert _toolbar_title(window) == metric_title(kind)
         for expected in expected_texts:
             assert _has_text(page, expected), (kind, expected, _texts(page))
         _click(window.toolbar.back_button)
+        assert isinstance(window._page, DashboardPage)
 
 
 # ---------------------------------------------------------------------------
@@ -393,6 +431,7 @@ def test_activity_detail_loads_extensions_and_shows_all_cards(make_window, settl
         assert _has_text(page, expected), expected
     _click(window.toolbar.back_button)
     assert controller.state.open_activity_id is None
+    assert isinstance(window._page, DashboardPage)
 
 
 def test_activity_detail_requests_missing_detail_and_track(make_window, settle) -> None:
@@ -438,7 +477,8 @@ def test_settings_actions_replace_key_and_disconnect(make_window, monkeypatch) -
     page = window._page
     assert isinstance(page, SettingsPage)
     assert _toolbar_title(window) == "设置"
-    assert _toolbar_subtitle(window) == ""
+    assert window.toolbar.back_button.isVisible() is True
+    assert window.toolbar.settings_button.isVisible() is False
     for expected in (
         "Garmin Connect",
         "GCDC_7c2e…91ab",
@@ -448,15 +488,13 @@ def test_settings_actions_replace_key_and_disconnect(make_window, monkeypatch) -
         assert _has_text(page, expected), expected
     assert "已连接" in {pill.accessibleName() for pill in page.findChildren(Pill)}
 
-    # 更换 API Key → 引导页可取消
     _click(_button_by_text(page, "更换 API Key"))
     assert controller.state.stage == Stage.ONBOARDING
     assert isinstance(window._stage_widget, OnboardingPage)
     _click(_icon_button(window._stage_widget, "取消更换 API Key"))
     assert controller.state.stage == Stage.READY
-    assert isinstance(window._page, HealthPage)
+    assert isinstance(window._page, DashboardPage)
 
-    # 断开连接 → 确认弹窗（模拟确认）→ 引导页
     controller.open_settings()
     page = window._page
     assert isinstance(page, SettingsPage)
@@ -467,7 +505,7 @@ def test_settings_actions_replace_key_and_disconnect(make_window, monkeypatch) -
     assert isinstance(window._stage_widget, OnboardingPage)
 
 
-def test_settings_shows_sync_error_and_sync_spinner(make_window) -> None:
+def test_settings_shows_sync_error(make_window) -> None:
     repo = FakeRepository(make_snapshot())
     window, controller, _repo = make_window(repo)
     repo.sync_error = GarminApiError(ErrorKind.SERVER)
@@ -513,7 +551,6 @@ def test_onboarding_paste_mask_guide_error_and_connect(make_window) -> None:
     page._toggle_mask()
     assert page._input.echoMode() == page._input.EchoMode.Password
 
-    # 展开获取指南
     guide_card = next(
         c for c in page.findChildren(Card) if c.accessibleName() == "获取 API Key 指南"
     )
@@ -524,7 +561,6 @@ def test_onboarding_paste_mask_guide_error_and_connect(make_window) -> None:
     assert _has_text(page, "登录 connect.garmin.com")
     assert _has_text(page, "仅支持 Garmin 国际区账号")
 
-    # 连接失败：错误留在引导页
     repo.connect_error = GarminApiError(ErrorKind.INVALID_API_KEY, 401)
     _click(_button_by_text(page, "连接并同步"))
     assert controller.state.stage == Stage.ONBOARDING
@@ -535,7 +571,6 @@ def test_onboarding_paste_mask_guide_error_and_connect(make_window) -> None:
     assert _has_text(page, INVALID_KEY_MESSAGE)
     assert page._input_card is not None and page._input_card.property("error") == "true"
 
-    # 改为有效 Key 后连接成功
     repo.connect_error = None
     repo.connect_result = make_snapshot(enrich=False)
     assert page._input is not None
@@ -544,7 +579,7 @@ def test_onboarding_paste_mask_guide_error_and_connect(make_window) -> None:
     _click(page._connect_button)
     assert repo.connect_calls == ["GCDC_abcdef", "GCDC_goodkey"]
     assert controller.state.stage == Stage.READY
-    assert isinstance(window._page, HealthPage)
+    assert isinstance(window._page, DashboardPage)
 
 
 def test_loading_and_fatal_error_stage_pages(make_window) -> None:
@@ -564,12 +599,12 @@ def test_loading_and_fatal_error_stage_pages(make_window) -> None:
     repo.sync_error = None
     _click(_button_by_text(stage_page, "重试同步"))
     assert controller.state.stage == Stage.READY
-    assert isinstance(window._page, HealthPage)
+    assert isinstance(window._page, DashboardPage)
     assert window.root_stack.currentIndex() == 0
 
 
 # ---------------------------------------------------------------------------
-# 主题与整页渲染
+# 主题、顶栏与整页渲染
 # ---------------------------------------------------------------------------
 
 
@@ -582,19 +617,10 @@ def test_all_pages_render_and_grab_in_light_and_dark(qt_app, make_window, settle
         apply_theme(qt_app, theme)
         settle()
         assert current_palette().dark is (theme == "dark")
-        controller.select_tab(MainTab.HEALTH)
-        settle()
-        assert isinstance(window._page, HealthPage)
-        assert _has_text(window._page, "2,208")
-        pixmap = window.grab()
-        assert not pixmap.isNull() and pixmap.width() == 1280
+        assert isinstance(window._page, DashboardPage)
+        assert _has_text(window._page, "今日概览")
+        assert not window.grab().isNull()
 
-        for tab in (MainTab.HEALTH, MainTab.SPORTS, MainTab.CALENDAR):
-            controller.select_tab(tab)
-            settle()
-            pixmap = window.grab()
-            assert not pixmap.isNull() and pixmap.width() == 1280
-            assert controller.state.selected_tab == tab
         for kind in MetricKind:
             controller.open_metric(kind)
             settle()
@@ -650,45 +676,35 @@ def test_toolbar_uses_garmin_icon_and_exposes_desktop_menus(make_window, settle)
     toolbar = window.toolbar
     assert toolbar.title_label.text() == "健康"
     assert toolbar.subtitle_label.text() == "12月14日 · 周一"
+    assert toolbar.brand.isVisible() is True
     assert toolbar.garmin_button.toolTip() == "打开 Garmin Connect"
     assert toolbar.garmin_button._image is not None
     assert launchers.garmin_connect_pixmap().isNull() is False
     assert (launchers.paths.resources_dir() / "garmin-connect-256.png").is_file()
-    # 根标签页：右侧操作按钮可见，返回按钮隐藏
     assert toolbar.settings_button.isVisible() and toolbar.garmin_button.isVisible()
     assert toolbar.refresh_button.isVisible()
     assert toolbar.back_button.isVisible() is False
     assert toolbar.status_label.text().startswith("已同步 ")
 
-    # 菜单：刷新 / 切换标签 / 设置 / 返回
     repo.sync_calls.clear()
     window._sync_action.trigger()
     assert repo.sync_calls and repo.sync_calls[-1] == (
         date(2026, 11, 15),
         date(2026, 12, 14),
     )
-    window._tab_actions[MainTab.CALENDAR].trigger()
-    settle()
-    assert controller.state.selected_tab == MainTab.CALENDAR
-    assert toolbar.title_label.text() == "日历"
-    window._tab_actions[MainTab.SPORTS].trigger()
-    settle()
-    assert controller.state.selected_tab == MainTab.SPORTS
-    assert toolbar.title_label.text() == "运动"
     window._settings_action.trigger()
     settle()
     assert controller.state.show_settings is True
     assert toolbar.title_label.text() == "设置"
+    assert toolbar.brand.isVisible() is False
     assert toolbar.back_button.isVisible() is True
     assert toolbar.settings_button.isVisible() is False
     window._escape_shortcut.activated.emit()
     settle()
     assert controller.state.show_settings is False
-    assert toolbar.title_label.text() == "运动"
+    assert toolbar.title_label.text() == "健康"
+    assert toolbar.brand.isVisible() is True
 
-    # 菜单快捷键符合桌面习惯
     assert window._sync_action.shortcut() == QKeySequence("Ctrl+R")
     assert window._settings_action.shortcut() == QKeySequence.StandardKey.Preferences
-    assert window._tab_actions[MainTab.HEALTH].shortcut() == QKeySequence("Ctrl+1")
-    assert window._tab_actions[MainTab.SPORTS].shortcut() == QKeySequence("Ctrl+2")
-    assert window._tab_actions[MainTab.CALENDAR].shortcut() == QKeySequence("Ctrl+3")
+    assert not hasattr(window, "_tab_actions")
