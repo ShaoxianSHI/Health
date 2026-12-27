@@ -180,6 +180,8 @@ class TrendBarChart(QWidget):
             slot = width / count
             bar_width = max(slot * 0.52, 4.0)
             base_y = height - 2.0
+            # 顶部留出 2px：最高柱（fraction=1）的圆角顶端落在 y=2，不会被控件上边缘截断。
+            max_bar_height = max(height - 4.0, 1.0)
             selected_index = next(
                 (i for i, point in enumerate(self.points) if point.date == self.selected_date),
                 -1,
@@ -197,7 +199,7 @@ class TrendBarChart(QWidget):
                     painter.drawEllipse(QPointF(center_x, base_y - 2.0), 2.0, 2.0)
                     continue
                 fraction = max(0.0, min(1.0, point.value / max_value))
-                bar_height = max(height * fraction, 6.0)
+                bar_height = min(max(max_bar_height * fraction, 6.0), max_bar_height)
                 if index == selected_index:
                     fill = self.color
                 else:

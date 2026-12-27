@@ -210,6 +210,23 @@ def test_trend_bar_chart_empty_and_click_selection(qt_app) -> None:
     empty_passive.close()
 
 
+def test_trend_bar_chart_tallest_bar_top_is_not_clipped(qt_app) -> None:
+    apply_theme(qt_app, "light")
+    points = [TrendPoint(date(2026, 12, 1 + index), float(20 + index * 5)) for index in range(14)]
+    points[-1] = TrendPoint(date(2026, 12, 14), 120.0)  # 最高柱，fraction = 1
+    chart = TrendBarChart(points, date(2026, 12, 14), STEPS)
+    image = _show(chart, 560, 140).toImage()
+    slot = chart.width() / 14
+    x = int(slot * 13.5)
+    # 最高柱顶端留出 2px 圆角空间：最上面两行不应再出现柱体颜色，柱体内部仍是主题色。
+    inner = image.pixelColor(x, 8)
+    assert (inner.red(), inner.green(), inner.blue()) == (STEPS.red(), STEPS.green(), STEPS.blue())
+    for y in (0, 1):
+        top = image.pixelColor(x, y)
+        assert (top.red(), top.green(), top.blue()) != (STEPS.red(), STEPS.green(), STEPS.blue())
+    chart.close()
+
+
 def test_curve_chart_hover_updates_header_and_clears_on_leave(qt_app) -> None:
     apply_theme(qt_app, "light")
     samples = [(0, 60.0), (3_600_000, 72.0), (7_200_000, 80.0)]
