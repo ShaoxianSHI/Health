@@ -584,7 +584,7 @@ def test_sidebar_activity_opens_main_detail_and_returns(make_window, settle) -> 
         "176–195",
         "141",
         "165 ml",
-        "较弱",
+        "累",
     ):
         assert _has_text(panel, expected), expected
     scrolls = [sa for sa in page.findChildren(QScrollArea) if sa.isVisible()]

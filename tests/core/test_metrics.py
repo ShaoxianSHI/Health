@@ -193,9 +193,9 @@ def test_activity_data_groups_match_android_semantics() -> None:
     assert training["消耗与补给"]["强度分钟"] == "18"
     assert training["消耗与补给"]["身体电量影响"] == "-1"
     assert training["消耗与补给"]["预计饮水"] == "165"
-    assert training["感受"]["主观感受"] == "较弱"
+    assert training["感受"]["主观感受"] == "累"
     # Garmin 把 RPE 1–10 存成 10–100：fixture 里的 6 是无效原始值，不显示。
-    assert "用力程度 RPE" not in training["感受"]
+    assert "感知训练强度" not in training["感受"]
     from dataclasses import replace
 
     scaled = replace(ride, direct_workout_rpe=65)
@@ -203,13 +203,21 @@ def test_activity_data_groups_match_android_semantics() -> None:
         group.title: {item.label: (item.value, item.unit) for item in group.items}
         for group in build_training_groups(scaled)
     }
-    assert scaled_training["感受"]["用力程度 RPE"] == ("6.5", "/ 10")
+    assert scaled_training["感受"]["感知训练强度"] == ("6.5", "/ 10")
     whole = replace(ride, direct_workout_rpe=60)
     whole_training = {
         group.title: {item.label: item.value for item in group.items}
         for group in build_training_groups(whole)
     }
-    assert whole_training["感受"]["用力程度 RPE"] == "6"
+    assert whole_training["感受"]["感知训练强度"] == "6"
+    # 佳明实际值：75 对应「轻松」（截图里 RPE 2/10 的感受）。
+    easy = replace(ride, direct_workout_feel=75, direct_workout_rpe=20)
+    easy_training = {
+        group.title: {item.label: item.value for item in group.items}
+        for group in build_training_groups(easy)
+    }
+    assert easy_training["感受"]["主观感受"] == "轻松"
+    assert easy_training["感受"]["感知训练强度"] == "2"
 
     run = fixture_activities()[1]
     run_groups = {

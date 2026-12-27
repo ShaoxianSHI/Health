@@ -273,16 +273,16 @@ def training_effect_scale_label(value: float) -> str:
 
 
 def workout_feel_label(value: int) -> str:
-    """Garmin 主观感受：0 / 25 / 50 / 75 / 100 分别对应很弱到很强。"""
+    """Garmin 主观感受：0 / 25 / 50 / 75 / 100 对应很累 → 很轻松（低值差、高值好）。"""
     if value <= 0:
-        return "很弱"
+        return "很累"
     if value <= 25:
-        return "较弱"
+        return "累"
     if value <= 50:
-        return "一般"
+        return "稍微累"
     if value <= 75:
-        return "较强"
-    return "很强"
+        return "轻松"
+    return "很轻松"
 
 
 _ACTIVITY_TYPE_LABELS = {

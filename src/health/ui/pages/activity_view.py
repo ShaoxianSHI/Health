@@ -275,7 +275,7 @@ def build_training_groups(activity: ActivityRecord) -> list[MetricGroup]:
     if activity.direct_workout_rpe is not None and activity.direct_workout_rpe >= 10:
         raw = activity.direct_workout_rpe
         rpe_text = str(raw // 10) if raw % 10 == 0 else format_decimal(raw / 10.0, 1)
-        feeling_items.append(MetricValue("用力程度 RPE", rpe_text, "/ 10"))
+        feeling_items.append(MetricValue("感知训练强度", rpe_text, "/ 10"))
     if activity.direct_workout_feel is not None:
         feeling_items.append(
             MetricValue("主观感受", workout_feel_label(activity.direct_workout_feel))
