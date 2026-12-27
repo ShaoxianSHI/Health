@@ -86,6 +86,33 @@ def make_scroll_area() -> QScrollArea:
     return area
 
 
+class LocalScrollArea(QScrollArea):
+    """局部滚动区：内容装得下时始终关闭滚动条，真正溢出后才按需显示。
+
+    刚创建 / 重建页面时 QScrollArea 的 AsNeeded 滚动条可能先显示一帧空轨道再隐藏，
+    在运动详情两栏紧贴分隔线时表现为分隔线旁闪一下，因此用 rangeChanged 精确同步策略。
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setAutoFillBackground(False)
+        self.viewport().setAutoFillBackground(False)
+        self.verticalScrollBar().rangeChanged.connect(self._sync_scrollbar)
+
+    def _sync_scrollbar(self, minimum: int, maximum: int) -> None:
+        policy = (
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            if maximum > minimum
+            else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        if self.verticalScrollBarPolicy() != policy:
+            self.setVerticalScrollBarPolicy(policy)
+
+
 def make_label(
     text: str = "",
     role: str = "bodyMedium",
@@ -1145,6 +1172,7 @@ __all__ = [
     "IconLabel",
     "LinearProgressBar",
     "ListRow",
+    "LocalScrollArea",
     "LogoMark",
     "Pill",
     "RingChart",

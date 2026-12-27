@@ -66,10 +66,10 @@ from health.ui.widgets import (
     IconButton,
     IconLabel,
     LinearProgressBar,
+    LocalScrollArea,
     hbox,
     hline,
     make_label,
-    make_scroll_area,
     tinted_pill,
     vbox,
 )
@@ -714,7 +714,7 @@ def _dense_panel(
             left_col.addWidget(_group_block(group))
     else:
         left_col.addStretch(1)
-    left_scroll = make_scroll_area()
+    left_scroll = LocalScrollArea()
     left_scroll.setProperty("designRole", "activityLeftScroll")
     left_scroll.setWidget(left_widget)
 
@@ -765,7 +765,7 @@ def _dense_panel(
             right_col.addWidget(_zones_block(activity, zone_config), 1)
         if not has_training_effect and not training_groups and not show_zones:
             right_col.addWidget(make_label("当日暂无心率和训练数据", "bodySmall", "variant"), 1)
-    right_scroll = make_scroll_area()
+    right_scroll = LocalScrollArea()
     right_scroll.setProperty("designRole", "activityRightScroll")
     right_scroll.setWidget(right_widget)
 

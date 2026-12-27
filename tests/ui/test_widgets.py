@@ -33,6 +33,7 @@ from health.ui.widgets import (
     IconButton,
     IconLabel,
     LinearProgressBar,
+    LocalScrollArea,
     LogoMark,
     Pill,
     RingChart,
@@ -386,6 +387,36 @@ def test_app_icon_follows_macos_icon_grid() -> None:
     # 画布四角必须透明（留白）
     assert image.pixelColor(0, 0).alpha() == 0
     assert image.pixelColor(width - 1, height - 1).alpha() == 0
+
+
+def test_local_scroll_area_shows_scrollbar_only_when_content_overflows(qt_app) -> None:
+    from PySide6.QtWidgets import QWidget
+
+    apply_theme(qt_app, "light")
+    area = LocalScrollArea()
+    area.resize(240, 120)
+    body = QWidget()
+    column = QVBoxLayout(body)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.addWidget(QLabel("短内容"))
+    area.setWidget(body)
+    area.show()
+    QTest.qWait(20)
+    assert area.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    assert area.verticalScrollBar().isVisible() is False
+
+    tall = QWidget()
+    tall.setFixedHeight(500)
+    column.addWidget(tall)
+    QTest.qWait(20)
+    assert area.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    assert area.verticalScrollBar().maximum() > 0
+
+    tall.hide()
+    QTest.qWait(20)
+    assert area.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    assert area.verticalScrollBar().isVisible() is False
+    area.close()
 
 
 def test_disabled_icon_button_does_not_mutate_shared_palette_color(qt_app) -> None:
