@@ -10,8 +10,8 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
 from health.core.format import (
@@ -22,7 +22,7 @@ from health.core.format import (
 )
 from health.core.model import ActivityRecord, ActivitySample
 from health.ui.charts import ActivityCurveChart
-from health.ui.theme import BODY_BATTERY, HEART, HYDRATION
+from health.ui.theme import BODY_BATTERY, HEART, HYDRATION, current_palette
 from health.ui.widgets import (
     ChipButton,
     IconLabel,
@@ -33,6 +33,9 @@ from health.ui.widgets import (
 
 X_AXIS_TIME = "time"
 X_AXIS_DISTANCE = "distance"
+
+_SECTION_HEADER_HEIGHT = 28
+_BLOCK_HEADER_HEIGHT = 20
 
 
 @dataclass(frozen=True)
@@ -157,8 +160,11 @@ class ActivityCurveBlock(QWidget):
 
         col = vbox(0)
         self.setLayout(col)
+        header_holder = QWidget()
+        header_holder.setFixedHeight(_BLOCK_HEADER_HEIGHT)
         header = hbox(6)
         header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        header_holder.setLayout(header)
         header.addWidget(
             IconLabel(spec.icon_name, spec.color, 14), 0, Qt.AlignmentFlag.AlignVCenter
         )
@@ -177,7 +183,7 @@ class ActivityCurveBlock(QWidget):
         )
         self._summary.setProperty("designRole", "activityChartSummary")
         header.addWidget(self._summary, 0, Qt.AlignmentFlag.AlignVCenter)
-        col.addLayout(header)
+        col.addWidget(header_holder)
         col.addSpacing(4)
 
         self.chart = ActivityCurveChart(color=spec.color)
@@ -276,6 +282,119 @@ class ActivityCurveBlock(QWidget):
         self._summary.setStyleSheet("")
 
 
+class BlankCurvePlaceholder(QWidget):
+    """空白曲线占位：与真实曲线相同的圆角图表区域与细网格，不含任何数据。"""
+
+    def __init__(self, color: QColor, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._color = QColor(color)
+        self.setProperty("designRole", "activityChartPlaceholderCanvas")
+        self.setMinimumHeight(72)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setAccessibleName("运动曲线加载中")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        palette = current_palette()
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            width = float(self.width())
+            height = float(self.height())
+            if width <= 2.0 or height <= 2.0:
+                return
+            rect = QRectF(0.5, 0.5, width - 1.0, height - 1.0)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(palette.surface_low)
+            painter.drawRoundedRect(rect, 7, 7)
+            grid = QColor(palette.outline_variant)
+            grid.setAlphaF(0.65)
+            painter.setPen(QPen(grid, 1.0))
+            plot_left = 1.5
+            plot_right = width - 1.5
+            plot_top = 4.0
+            plot_bottom = height - 2.0
+            plot_height = max(plot_bottom - plot_top, 1.0)
+            plot_width = max(plot_right - plot_left, 1.0)
+            for fraction in (0.25, 0.5, 0.75):
+                y = plot_top + plot_height * fraction
+                painter.drawLine(int(plot_left), int(y), int(plot_right), int(y))
+            faint = QColor(grid)
+            faint.setAlphaF(0.35)
+            painter.setPen(QPen(faint, 1.0))
+            for fraction in (0.25, 0.5, 0.75):
+                x = plot_left + plot_width * fraction
+                painter.drawLine(int(x), int(plot_top), int(x), int(plot_bottom))
+        finally:
+            painter.end()
+
+
+class ActivityCurvePlaceholder(QWidget):
+    """运动曲线加载骨架：标题 + 三条空白曲线，占位尺寸与真实曲线区一致，避免加载后布局跳动。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setProperty("designRole", "activityChartsPlaceholder")
+        col = vbox(0)
+        self.setLayout(col)
+        header_holder = QWidget()
+        header_holder.setFixedHeight(_SECTION_HEADER_HEIGHT)
+        header = hbox(6)
+        header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        header_holder.setLayout(header)
+        heading = make_label("运动曲线", "titleSmall", weight=600)
+        heading.setProperty("designRole", "sectionHeading")
+        header.addWidget(heading, 0, Qt.AlignmentFlag.AlignVCenter)
+        col.addWidget(header_holder)
+        col.addSpacing(6)
+        placeholders = (
+            ("heart_rate", "心率", "favorite_fill", HEART),
+            ("speed", "速度", "speed", HYDRATION),
+            ("altitude", "海拔", "terrain", BODY_BATTERY),
+        )
+        for key, title, icon_name, color in placeholders:
+            block = QWidget()
+            block.setProperty("designRole", "activityChartPlaceholder")
+            block.setProperty("metricKey", key)
+            block.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            block_col = vbox(0)
+            block.setLayout(block_col)
+            block_header_holder = QWidget()
+            block_header_holder.setFixedHeight(_BLOCK_HEADER_HEIGHT)
+            block_header = hbox(6)
+            block_header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+            block_header_holder.setLayout(block_header)
+            block_header.addWidget(
+                IconLabel(icon_name, QColor(color), 14), 0, Qt.AlignmentFlag.AlignVCenter
+            )
+            block_header.addWidget(
+                make_label(title, "bodyMedium", weight=600),
+                0,
+                Qt.AlignmentFlag.AlignVCenter,
+            )
+            block_header.addStretch(1)
+            block_col.addWidget(block_header_holder)
+            block_col.addSpacing(4)
+            block_col.addWidget(BlankCurvePlaceholder(QColor(color)), 1)
+            block_col.addSpacing(4)
+            axis = QHBoxLayout()
+            axis.setContentsMargins(0, 0, 0, 0)
+            axis.setSpacing(0)
+            for index in range(3):
+                label = make_label(" ", "labelSmall", "variant", tabular=True)
+                label.setProperty("designRole", "activityAxisLabel")
+                label.setAlignment(
+                    Qt.AlignmentFlag.AlignLeft
+                    if index == 0
+                    else Qt.AlignmentFlag.AlignCenter
+                    if index == 1
+                    else Qt.AlignmentFlag.AlignRight
+                )
+                axis.addWidget(label, 1 if index == 1 else 0)
+            block_col.addLayout(axis)
+            col.addWidget(block, 1)
+
+
 class ActivityCurveSection(QWidget):
     """运动曲线区：标题 + 时间 / 距离横轴切换 + 多条曲线。"""
 
@@ -298,13 +417,16 @@ class ActivityCurveSection(QWidget):
 
         col = vbox(0)
         self.setLayout(col)
+        header_holder = QWidget()
+        header_holder.setFixedHeight(_SECTION_HEADER_HEIGHT)
         header = hbox(6)
         header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        header_holder.setLayout(header)
         heading = make_label("运动曲线", "titleSmall", weight=600)
         heading.setProperty("designRole", "sectionHeading")
         header.addWidget(heading, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addStretch(1)
-        col.addLayout(header)
+        col.addWidget(header_holder)
         col.addSpacing(6)
 
         specs = _specs_for(activity, imperial)
@@ -364,6 +486,8 @@ __all__ = [
     "X_AXIS_DISTANCE",
     "X_AXIS_TIME",
     "ActivityCurveBlock",
+    "ActivityCurvePlaceholder",
     "ActivityCurveSection",
+    "BlankCurvePlaceholder",
     "has_activity_charts",
 ]

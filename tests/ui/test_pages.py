@@ -5,17 +5,18 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QLabel, QScrollArea
+from PySide6.QtWidgets import QDialog, QLabel, QScrollArea, QWidget
 
 from health.controller import INVALID_KEY_MESSAGE, Stage
 from health.core.garmin.api import ErrorKind, GarminApiError
 from health.core.metrics import MetricKind, metric_title
 from health.ui.charts import ActivityCurveChart, TrendBarChart
 from health.ui.main_window import MainWindow
-from health.ui.pages.activity_charts import ActivityCurveSection
+from health.ui.pages.activity_charts import ActivityCurvePlaceholder, ActivityCurveSection
+from health.ui.pages.activity_view import build_activity_panel
 from health.ui.pages.base import ScrollPage
 from health.ui.pages.onboarding import OnboardingPage
 from health.ui.pages.settings import SettingsDialog
@@ -730,6 +731,84 @@ def test_activity_curves_without_distance_only_offer_time_axis(make_window, sett
     assert chips == []
     assert _has_text(panel, "00:00")
     assert _has_text(panel, "15:32")
+
+
+def test_activity_detail_shows_blank_curve_placeholders_without_layout_jump(
+    make_window, settle
+) -> None:
+    base = make_snapshot()
+    snapshot_loading = replace(
+        base,
+        activities=tuple(
+            replace(item, route_points=(), samples=(), file_loaded=False)
+            if item.id == 900002
+            else item
+            for item in base.activities
+        ),
+    )
+    # 仓库暂不返回 FIT：请求完成后仍保持加载中的占位状态，便于检查占位界面。
+    repo = FakeRepository(snapshot_loading)
+    window, controller, _repo = make_window(repo)
+    _click(_row(window._page, "骑行 20:07"))
+    settle()
+    settle()
+    assert repo.loaded_file == [900002]
+    panel = _card(window._page, "activityPanel")
+    assert _has_text(panel, "运动曲线")
+    assert [c for c in panel.findChildren(ActivityCurveChart) if c.isVisible()] == []
+    placeholders = [
+        w
+        for w in panel.findChildren(QWidget)
+        if w.isVisible() and w.property("designRole") == "activityChartPlaceholder"
+    ]
+    assert len(placeholders) == 3
+    assert (
+        next(w for w in panel.findChildren(ActivityCurvePlaceholder) if w.isVisible()) is not None
+    )
+
+    # 同一快照在「加载中」与「FIT 已解析」两种状态下，曲线区矩形应保持一致。
+    loading_panel = build_activity_panel(controller, snapshot_loading, 900002)
+    loading_panel.resize(944, 724)
+    loading_panel.show()
+    settle()
+    loading_placeholder = next(
+        w for w in loading_panel.findChildren(ActivityCurvePlaceholder) if w.isVisible()
+    )
+    before_rect = QRect(
+        loading_placeholder.mapTo(loading_panel, QPoint(0, 0)),
+        loading_placeholder.size(),
+    )
+    loading_panel.close()
+
+    data = fixture_activity_file()
+    snapshot_loaded = replace(
+        snapshot_loading,
+        activities=tuple(
+            replace(
+                item,
+                route_points=data.route_points,
+                samples=data.samples,
+                file_loaded=True,
+            )
+            if item.id == 900002
+            else item
+            for item in snapshot_loading.activities
+        ),
+    )
+    loaded_panel = build_activity_panel(controller, snapshot_loaded, 900002)
+    loaded_panel.resize(944, 724)
+    loaded_panel.show()
+    settle()
+    section = next(w for w in loaded_panel.findChildren(ActivityCurveSection) if w.isVisible())
+    after_rect = QRect(section.mapTo(loaded_panel, QPoint(0, 0)), section.size())
+    assert len([c for c in loaded_panel.findChildren(ActivityCurveChart) if c.isVisible()]) == 3
+    loaded_panel.close()
+    assert before_rect.width() > 300 and before_rect.height() > 400
+    # 占位与真实曲线区几何一致：数据到达后只在原地填充曲线，不改变布局。
+    assert abs(after_rect.x() - before_rect.x()) <= 1
+    assert abs(after_rect.y() - before_rect.y()) <= 1
+    assert abs(after_rect.width() - before_rect.width()) <= 1
+    assert abs(after_rect.height() - before_rect.height()) <= 1
 
 
 def test_activity_detail_fetches_fit_file_for_curves_on_demand(make_window, settle) -> None:

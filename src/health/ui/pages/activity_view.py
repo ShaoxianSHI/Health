@@ -43,7 +43,11 @@ from health.ui.design import (
     GUTTER,
     MAIN_HEADER_HEIGHT,
 )
-from health.ui.pages.activity_charts import ActivityCurveSection, has_activity_charts
+from health.ui.pages.activity_charts import (
+    ActivityCurvePlaceholder,
+    ActivityCurveSection,
+    has_activity_charts,
+)
 from health.ui.pages.common import FactGrid
 from health.ui.theme import (
     BODY_BATTERY,
@@ -391,7 +395,10 @@ def _overview_block(
         col.addWidget(make_label("用时", "labelMedium", "variant"))
         value_text = format_clock_duration(activity.duration_seconds)
         unit_text = ""
-    value_row = QHBoxLayout()
+    # 固定数值区高度：加载完 FIT 后出现轨迹预览时不会把下方曲线整体推下去。
+    value_holder = QWidget()
+    value_holder.setFixedHeight(62)
+    value_row = QHBoxLayout(value_holder)
     value_row.setContentsMargins(0, 0, 0, 0)
     value_row.setSpacing(0)
     value_label = make_label(value_text, "displaySmall", size=40, weight=700, tabular=True)
@@ -407,7 +414,7 @@ def _overview_block(
         preview = RoutePreview(activity.route_points, tint)
         preview.setFixedSize(110, 62)
         value_row.addWidget(preview, 0, Qt.AlignmentFlag.AlignBottom)
-    col.addLayout(value_row)
+    col.addWidget(value_holder)
     return holder
 
 
@@ -637,25 +644,28 @@ def _dense_panel(
     panel = Card(padding=0, margins=(0, 0, 0, 0), spacing=0, horizontal=True)
     panel.setProperty("designRole", "activityPanel")
     has_charts = has_activity_charts(activity)
+    charts_loading = not activity.file_loaded
+    show_charts_section = has_charts or charts_loading
 
     left_widget = QWidget()
     left_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
     left_col = vbox(0, (24, 16, 24, 16))
     left_widget.setLayout(left_col)
     left_col.addWidget(_overview_block(controller, activity, imperial))
-    if has_charts:
+    if show_charts_section:
         left_col.addSpacing(14)
         left_col.addWidget(_hdivider())
         left_col.addSpacing(12)
-        left_col.addWidget(
-            ActivityCurveSection(
+        if has_charts:
+            chart_section: QWidget = ActivityCurveSection(
                 activity,
                 imperial,
                 axis_mode=axis_mode,
                 on_axis_change=on_axis_change,
-            ),
-            1,
-        )
+            )
+        else:
+            chart_section = ActivityCurvePlaceholder()
+        left_col.addWidget(chart_section, 1)
     elif data_groups:
         left_col.addSpacing(14)
         left_col.addWidget(_hdivider())
@@ -678,7 +688,7 @@ def _dense_panel(
     right_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
     right_col = vbox(0, (24, 16, 24, 16))
     right_widget.setLayout(right_col)
-    if has_charts:
+    if show_charts_section:
         data_items = _flatten_groups(data_groups)
         training_items = _flatten_groups(training_groups)
         if data_items:
@@ -856,7 +866,8 @@ def build_activity_panel(
         len(group.items) for group in training_groups
     )
     sparse = (
-        not show_zones
+        activity.file_loaded
+        and not show_zones
         and not has_training_effect
         and not activity.route_points
         and not has_activity_charts(activity)
