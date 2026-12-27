@@ -927,12 +927,44 @@ def test_dark_theme_palette_values(qt_app) -> None:
     assert dark.dark is True
     assert dark.background.name() == "#1c1c1e"
     assert dark.surface.name() == "#2a2a2d"
-    assert dark.primary.name() == "#0a84ff"
+    assert dark.primary.name() == "#1f7ae0"
     light = apply_theme(qt_app, "light")
     assert light.dark is False
     assert light.background.name() == "#f4f4f6"
     assert light.surface.name() == "#ffffff"
-    assert light.primary.name() == "#007aff"
+    assert light.primary.name() == "#0066cc"
+
+
+def test_arrow_keys_switch_day_when_a_card_is_selected(make_window, settle) -> None:
+    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
+    window.activateWindow()
+    settle()
+    # 点选一张指标卡（之后焦点可能在卡片 / 工作台上），左右方向键切换日期
+    _click(_kpi(window._page, MetricKind.SLEEP))
+    settle()
+    assert controller.state.selected_date == date(2026, 12, 14)
+    assert window._prev_day_action.shortcut() == QKeySequence(Qt.Key.Key_Left)
+    assert window._next_day_action.shortcut() == QKeySequence(Qt.Key.Key_Right)
+    assert window._prev_day_action.isEnabled() is True
+    assert window._next_day_action.isEnabled() is True
+
+    QTest.keyClick(window, Qt.Key.Key_Left)
+    settle()
+    assert controller.state.selected_date == date(2026, 12, 13)
+    assert _has_text(window._page, "12月13日 · 周日")
+
+    QTest.keyClick(window, Qt.Key.Key_Right)
+    settle()
+    assert controller.state.selected_date == date(2026, 12, 14)
+
+    # 设置模态对话框打开时禁用（也不干扰引导页输入框）
+    controller.open_settings()
+    settle()
+    assert window._prev_day_action.isEnabled() is False
+    assert window._next_day_action.isEnabled() is False
+    controller.close_settings()
+    settle()
+    assert window._prev_day_action.isEnabled() is True
 
 
 def test_window_fills_work_area_by_default_without_fullscreen(make_window, settle) -> None:

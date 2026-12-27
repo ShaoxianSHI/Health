@@ -1,7 +1,7 @@
 """Things 3 风格主题（与 Android 端 Theme.kt 对齐）：配色、字号、圆角与全局样式表。
 
-浅色：分组灰底 ``#F2F2F7`` + 纯白卡片 + iOS 蓝 ``#007AFF``；深色：``#1C1C1E`` / ``#2C2C2E``
-+ ``#0A84FF``。深色跟随系统，也可用 ``HEALTH_THEME=dark`` 或 ``apply_theme(app, "dark")`` 覆盖。
+浅色：分组灰底 ``#F4F4F6`` + 纯白卡片 + 深强调蓝 ``#0066CC``；深色：``#1C1C1E`` / ``#2A2A2D``
++ ``#1F7AE0``。深色跟随系统，也可用 ``HEALTH_THEME=dark`` 或 ``apply_theme(app, "dark")`` 覆盖。
 """
 
 from __future__ import annotations
@@ -121,9 +121,9 @@ LIGHT: Final = Palette(
     surface_low=_c("#F6F6F8"),
     on_surface=_c("#1D1D1F"),
     on_surface_variant=_c("#6E6E73"),
-    primary=_c("#007AFF"),
-    primary_hover=_c("#1A88FF"),
-    primary_pressed=_c("#0069DB"),
+    primary=_c("#0066CC"),
+    primary_hover=_c("#0A74DA"),
+    primary_pressed=_c("#0057B3"),
     on_primary=_c("#FFFFFF"),
     primary_container=_c("#DCEBFF"),
     on_primary_container=_c("#00468C"),
@@ -150,9 +150,9 @@ DARK: Final = Palette(
     surface_low=_c("#232326"),
     on_surface=_c("#F5F5F7"),
     on_surface_variant=_c("#A1A1A6"),
-    primary=_c("#0A84FF"),
-    primary_hover=_c("#2B94FF"),
-    primary_pressed=_c("#0071DB"),
+    primary=_c("#1F7AE0"),
+    primary_hover=_c("#3289EA"),
+    primary_pressed=_c("#1968C2"),
     on_primary=_c("#FFFFFF"),
     primary_container=_c("#123B6B"),
     on_primary_container=_c("#CFE6FF"),

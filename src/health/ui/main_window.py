@@ -242,10 +242,12 @@ class MainWindow(QMainWindow):
 
         view_menu = menu_bar.addMenu("显示")
         self._prev_day_action = QAction("前一天", self)
+        self._prev_day_action.setShortcut(QKeySequence(Qt.Key.Key_Left))
         self._prev_day_action.setMenuRole(QAction.MenuRole.NoRole)
         self._prev_day_action.triggered.connect(lambda: self._shift_day(-1))
         view_menu.addAction(self._prev_day_action)
         self._next_day_action = QAction("后一天", self)
+        self._next_day_action.setShortcut(QKeySequence(Qt.Key.Key_Right))
         self._next_day_action.setMenuRole(QAction.MenuRole.NoRole)
         self._next_day_action.triggered.connect(lambda: self._shift_day(1))
         view_menu.addAction(self._next_day_action)
@@ -321,9 +323,16 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ 状态驱动
 
+    def _sync_day_shortcuts(self, enabled: bool) -> None:
+        """左右方向键切换日期：只在就绪态、且没有模态设置对话框时启用（不干扰引导输入框）。"""
+        for action in (self._prev_day_action, self._next_day_action):
+            action.setEnabled(enabled)
+            action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+
     def _on_state_changed(self, state: HealthUiState) -> None:
         if self._closed:
             return
+        self._sync_day_shortcuts(state.stage == Stage.READY and not state.show_settings)
         if state.stage != Stage.READY:
             self._close_settings_dialog()
             self._show_stage(state)
