@@ -945,14 +945,25 @@ def test_arrow_keys_switch_day_when_a_card_is_selected(make_window, settle) -> N
     assert controller.state.selected_date == date(2026, 12, 14)
     assert window._prev_day_action.shortcut() == QKeySequence(Qt.Key.Key_Left)
     assert window._next_day_action.shortcut() == QKeySequence(Qt.Key.Key_Right)
+    assert window._today_action.shortcut() == QKeySequence(Qt.Key.Key_T)
     assert window._prev_day_action.isEnabled() is True
     assert window._next_day_action.isEnabled() is True
+    assert window._today_action.isEnabled() is True
 
     QTest.keyClick(window, Qt.Key.Key_Left)
     settle()
     assert controller.state.selected_date == date(2026, 12, 13)
     assert _has_text(window._page, "12月13日 · 周日")
 
+    # T 回到今天
+    QTest.keyClick(window, Qt.Key.Key_T)
+    settle()
+    assert controller.state.selected_date == date(2026, 12, 14)
+    assert _has_text(window._page, "12月14日 · 周一")
+
+    QTest.keyClick(window, Qt.Key.Key_Left)
+    settle()
+    assert controller.state.selected_date == date(2026, 12, 13)
     QTest.keyClick(window, Qt.Key.Key_Right)
     settle()
     assert controller.state.selected_date == date(2026, 12, 14)
@@ -962,9 +973,11 @@ def test_arrow_keys_switch_day_when_a_card_is_selected(make_window, settle) -> N
     settle()
     assert window._prev_day_action.isEnabled() is False
     assert window._next_day_action.isEnabled() is False
+    assert window._today_action.isEnabled() is False
     controller.close_settings()
     settle()
     assert window._prev_day_action.isEnabled() is True
+    assert window._today_action.isEnabled() is True
 
 
 def test_window_fills_work_area_by_default_without_fullscreen(make_window, settle) -> None:
