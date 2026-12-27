@@ -842,12 +842,6 @@ def build_metric_panel(
     meta_label.setProperty("designRole", "panelMeta")
     header.addWidget(meta_label, 0, Qt.AlignmentFlag.AlignVCenter)
     header.addStretch(1)
-    if not spo2_only_today:
-        header.addWidget(
-            make_label("点击柱可切换日期", "labelMedium", "variant"),
-            0,
-            Qt.AlignmentFlag.AlignVCenter,
-        )
     panel.body.addLayout(header)
     panel.body.addSpacing(10)
 
