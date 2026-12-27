@@ -894,6 +894,8 @@ def test_card_layout_changes_do_not_raise_parent_settings_dialog(
     settle()
     settings = window._settings_dialog
     assert isinstance(settings, SettingsDialog)
+    count_label = settings.findChild(QLabel, "settingsCardCount")
+    assert count_label is not None and count_label.text() == "10 张显示中"
     layout_dialog = CardLayoutDialog(controller, settings)
     layout_dialog.show()
     settle()
@@ -914,8 +916,10 @@ def test_card_layout_changes_do_not_raise_parent_settings_dialog(
     _click(weight_toggle)
     settle()
     assert controller.state.card_layout.is_visible(MetricKind.WEIGHT) is True
-    # 首页卡片设置过程中状态更新只重建内容，不能把上一级设置窗口重新置顶。
+    # 首页卡片设置过程中不重建父设置面板、不重新置顶，避免后方设置窗口闪烁。
     assert raised == []
+    assert settings.findChild(QLabel, "settingsCardCount") is count_label
+    assert count_label.text() == "11 张显示中"
     assert settings.isVisible() is True
     assert layout_dialog.isVisible() is True
     layout_dialog.close()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QWidget
 
 from health import __version__
 from health.controller import HealthController, HealthUiState
@@ -42,8 +42,20 @@ class SettingsDialog(QDialog):
             0, (SETTINGS_PADDING_X, SETTINGS_PADDING_Y, SETTINGS_PADDING_X, SETTINGS_PADDING_Y)
         )
         self.setLayout(self._root)
+        self._rendered_signature: tuple[object, ...] | None = None
+        self._card_count_label: QLabel | None = None
 
     def render(self, state: HealthUiState) -> None:
+        # 卡片布局变化只更新显示数量；不重建整个设置面板，避免父窗口在子对话框后面闪烁。
+        signature: tuple[object, ...] = (
+            state.sync_error,
+            state.is_syncing,
+            self.controller.masked_api_key(),
+        )
+        if self._rendered_signature == signature and self._card_count_label is not None:
+            self._card_count_label.setText(f"{len(state.card_layout.visible_kinds)} 张显示中")
+            return
+        self._card_count_label = None
         while self._root.count():
             item = self._root.takeAt(0)
             widget = item.widget()
@@ -132,16 +144,15 @@ class SettingsDialog(QDialog):
             0,
             Qt.AlignmentFlag.AlignVCenter,
         )
-        cards_row.addWidget(
-            make_label(
-                f"{len(state.card_layout.visible_kinds)} 张显示中",
-                "bodySmall",
-                "variant",
-                tabular=True,
-            ),
-            0,
-            Qt.AlignmentFlag.AlignVCenter,
+        count_label = make_label(
+            f"{len(state.card_layout.visible_kinds)} 张显示中",
+            "bodySmall",
+            "variant",
+            tabular=True,
         )
+        count_label.setObjectName("settingsCardCount")
+        self._card_count_label = count_label
+        cards_row.addWidget(count_label, 0, Qt.AlignmentFlag.AlignVCenter)
         cards_row.addStretch(1)
         cards_button = Button("自定义卡片…", kind="secondary", height=28, text_size=12)
         cards_button.clicked.connect(self._open_card_layout)
@@ -182,6 +193,7 @@ class SettingsDialog(QDialog):
         panel.body.addLayout(disclaimer)
 
         self._root.addWidget(panel)
+        self._rendered_signature = signature
         self.adjustSize()
 
     @staticmethod
