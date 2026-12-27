@@ -296,10 +296,14 @@ def build_stylesheet(p: Palette) -> str:
     QFrame#card[clickable="true"][hovered="true"] {{
         border: 1px solid {p.outline.name()};
     }}
-    QFrame#card[clickable="true"][pressed="true"] {{
-        background: {p.surface_low.name()};
-    }}
     QFrame#card[clickable="true"]:focus {{
+        border: 1px solid {p.primary.name()};
+    }}
+    QFrame#card[clickable="true"][selected="true"],
+    QFrame#card[clickable="true"][selected="true"][hovered="true"],
+    QFrame#card[clickable="true"][selected="true"]:focus,
+    QFrame#card[clickable="true"][selected="true"][pressed="true"] {{
+        background: {p.primary_container.name()};
         border: 1px solid {p.primary.name()};
     }}
     QFrame#card[focused="true"] {{
@@ -319,9 +323,6 @@ def build_stylesheet(p: Palette) -> str:
     }}
     QFrame#listRow[hovered="true"] {{
         background: {p.surface_low.name()};
-    }}
-    QFrame#listRow[pressed="true"] {{
-        background: {p.qss(p.pressed_overlay)};
     }}
     QFrame#listRow:focus {{
         border: 1px solid {p.primary.name()};

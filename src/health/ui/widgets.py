@@ -288,7 +288,9 @@ class Card(QFrame):
         if clickable:
             self.setProperty("clickable", "true")
             self.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            # TabFocus：键盘仍可聚焦；鼠标按下时不会先自动获得焦点产生轮廓变化，
+            # 等松开触发点击时再设置焦点并切换最终状态。
+            self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         direction = (
             QBoxLayout.Direction.LeftToRight if horizontal else QBoxLayout.Direction.TopToBottom
@@ -320,13 +322,13 @@ class Card(QFrame):
     def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
         if self._clickable:
             self._set_flag("_hovered", False)
-            self._set_flag("_pressed", False)
+            self._pressed = False
         super().leaveEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if self._clickable and event.button() == Qt.MouseButton.LeftButton:
-            self._set_flag("_pressed", True)
-            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            # 按下不改变外观 / 焦点；只在松开时切换最终选中状态。
+            self._pressed = True
             event.accept()
             return
         super().mousePressEvent(event)
@@ -334,8 +336,9 @@ class Card(QFrame):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if self._clickable and event.button() == Qt.MouseButton.LeftButton:
             was_pressed = self._pressed
-            self._set_flag("_pressed", False)
+            self._pressed = False
             if was_pressed and self.rect().contains(event.position().toPoint()):
+                self.setFocus(Qt.FocusReason.MouseFocusReason)
                 self.clicked.emit()
             event.accept()
             return
@@ -371,7 +374,7 @@ class ListRow(QFrame):
         self.setFixedHeight(height)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.body = QHBoxLayout(self)
         self.body.setContentsMargins(*margins)
@@ -396,13 +399,12 @@ class ListRow(QFrame):
 
     def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
         self._set_flag("_hovered", False)
-        self._set_flag("_pressed", False)
+        self._pressed = False
         super().leaveEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
-            self._set_flag("_pressed", True)
-            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            self._pressed = True
             event.accept()
             return
         super().mousePressEvent(event)
@@ -410,8 +412,9 @@ class ListRow(QFrame):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
             was_pressed = self._pressed
-            self._set_flag("_pressed", False)
+            self._pressed = False
             if was_pressed and self.rect().contains(event.position().toPoint()):
+                self.setFocus(Qt.FocusReason.MouseFocusReason)
                 self.clicked.emit()
             event.accept()
             return

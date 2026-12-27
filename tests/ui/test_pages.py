@@ -395,7 +395,16 @@ def test_calendar_click_updates_entire_page_to_selected_day(make_window, settle)
         for cell in page.findChildren(DayCell)
         if cell.isVisible() and cell.day == date(2026, 12, 13)
     )
-    _click(cell_13)
+    cell_13._hovered = True
+    cell_13.update()
+    settle()
+    before_press = cell_13.grab().toImage()
+    QTest.mousePress(cell_13, Qt.MouseButton.LeftButton, pos=cell_13.rect().center())
+    settle()
+    # 按下不产生额外外观变化，也不提前切换日期；松开才切换到选中日。
+    assert controller.state.selected_date == date(2026, 12, 14)
+    assert cell_13.grab().toImage() == before_press
+    QTest.mouseRelease(cell_13, Qt.MouseButton.LeftButton, pos=cell_13.rect().center())
     settle()
     page = window._page
     assert isinstance(page, WorkspacePage)
@@ -649,7 +658,16 @@ def test_sidebar_activity_opens_main_detail_and_returns(make_window, settle) -> 
         for cell in page.findChildren(DayCell)
         if cell.isVisible() and cell.day == date(2026, 12, 13)
     )
-    _click(cell_13)
+    cell_13._hovered = True
+    cell_13.update()
+    settle()
+    before_press = cell_13.grab().toImage()
+    QTest.mousePress(cell_13, Qt.MouseButton.LeftButton, pos=cell_13.rect().center())
+    settle()
+    # 按下不产生额外外观变化，也不提前切换日期；松开才切换到选中日。
+    assert controller.state.selected_date == date(2026, 12, 14)
+    assert cell_13.grab().toImage() == before_press
+    QTest.mouseRelease(cell_13, Qt.MouseButton.LeftButton, pos=cell_13.rect().center())
     settle()
     settle()
     assert controller.state.open_activity_id is None

@@ -170,7 +170,8 @@ class DayCell(QWidget):
         self.setMouseTracking(True)
         if enabled:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus if enabled else Qt.FocusPolicy.NoFocus)
+        # TabFocus：鼠标按下不会先自动聚焦画出焦点环，松开时才切换选中日期。
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus if enabled else Qt.FocusPolicy.NoFocus)
         self.setAccessibleName(f"{day.month}月{day.day}日" + ("，已选中" if selected else ""))
         self.setToolTip(f"{day.month}月{day.day}日")
         self.setProperty("designRole", "dayCell")
@@ -188,9 +189,8 @@ class DayCell(QWidget):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if self._enabled and event.button() == Qt.MouseButton.LeftButton:
+            # 按下不产生额外外观变化，只在松开时切换到选中日期。
             self._pressed = True
-            self.setFocus(Qt.FocusReason.MouseFocusReason)
-            self.update()
             event.accept()
             return
         super().mousePressEvent(event)
@@ -199,8 +199,8 @@ class DayCell(QWidget):
         if self._enabled and event.button() == Qt.MouseButton.LeftButton:
             was_pressed = self._pressed
             self._pressed = False
-            self.update()
             if was_pressed and self.rect().contains(event.position().toPoint()):
+                self.setFocus(Qt.FocusReason.MouseFocusReason)
                 self.clicked.emit()
             event.accept()
             return
@@ -238,10 +238,10 @@ class DayCell(QWidget):
                 painter.drawRoundedRect(inner, 6, 6)
                 text_color = QColor("#FFFFFF")
             else:
-                if self._enabled and (self._hovered or self._pressed):
+                if self._enabled and self._hovered:
                     painter.setPen(Qt.PenStyle.NoPen)
                     hover = QColor(palette.primary)
-                    hover.setAlphaF(0.10 if self._pressed else 0.065)
+                    hover.setAlphaF(0.065)
                     painter.setBrush(hover)
                     painter.drawRoundedRect(inner, 6, 6)
                 if not self._enabled:

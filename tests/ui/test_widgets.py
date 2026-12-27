@@ -124,7 +124,10 @@ def test_card_click_keyboard_and_hover_state(qt_app) -> None:
     card.clicked.connect(lambda: clicks.append(1))
     card.show()
     QTest.qWait(10)
-    QTest.mouseClick(card, Qt.MouseButton.LeftButton, pos=card.rect().center())
+    QTest.mousePress(card, Qt.MouseButton.LeftButton, pos=card.rect().center())
+    assert clicks == []
+    assert card.property("pressed") is None
+    QTest.mouseRelease(card, Qt.MouseButton.LeftButton, pos=card.rect().center())
     assert clicks == [1]
     QTest.keyClick(card, Qt.Key.Key_Return)
     assert clicks == [1, 1]
@@ -139,6 +142,22 @@ def test_card_click_keyboard_and_hover_state(qt_app) -> None:
     assert plain_clicks == []
     card.close()
     plain.close()
+
+
+def test_selected_card_hover_keeps_primary_outline(qt_app) -> None:
+    apply_theme(qt_app, "light")
+    card = Card(clickable=True, padding=14)
+    card.setProperty("selected", True)
+    card.setProperty("hovered", True)
+    card.resize(200, 100)
+    card.show()
+    QTest.qWait(10)
+    image = card.grab().toImage()
+    palette = current_palette()
+    assert image.pixelColor(100, 0).name() == palette.primary.name()
+    assert image.pixelColor(100, 0).name() != palette.outline.name()
+    assert image.pixelColor(100, 50).name() == palette.primary_container.name()
+    card.close()
 
 
 def test_button_loading_and_kinds(qt_app) -> None:
