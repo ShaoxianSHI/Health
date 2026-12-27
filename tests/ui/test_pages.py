@@ -886,6 +886,41 @@ def test_activity_detail_fetches_fit_file_for_curves_on_demand(make_window, sett
     assert _has_text(panel, "运动曲线")
 
 
+def test_card_layout_changes_do_not_raise_parent_settings_dialog(
+    make_window, monkeypatch, settle
+) -> None:
+    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
+    controller.open_settings()
+    settle()
+    settings = window._settings_dialog
+    assert isinstance(settings, SettingsDialog)
+    layout_dialog = CardLayoutDialog(controller, settings)
+    layout_dialog.show()
+    settle()
+
+    raised: list[object] = []
+    original_raise = SettingsDialog.raise_
+
+    def spy_raise(self):  # type: ignore[no-untyped-def]
+        raised.append(self)
+        return original_raise(self)
+
+    monkeypatch.setattr(SettingsDialog, "raise_", spy_raise)
+    weight_toggle = next(
+        chip
+        for chip in layout_dialog.findChildren(ChipButton)
+        if chip.accessibleName() == "体重 显示切换"
+    )
+    _click(weight_toggle)
+    settle()
+    assert controller.state.card_layout.is_visible(MetricKind.WEIGHT) is True
+    # 首页卡片设置过程中状态更新只重建内容，不能把上一级设置窗口重新置顶。
+    assert raised == []
+    assert settings.isVisible() is True
+    assert layout_dialog.isVisible() is True
+    layout_dialog.close()
+
+
 def test_card_layout_dialog_controls_visibility_and_order(make_window, settle) -> None:
     window, controller, _repo = make_window(FakeRepository(make_snapshot()))
     page = window._page

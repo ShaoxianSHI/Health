@@ -398,14 +398,19 @@ class MainWindow(QMainWindow):
 
     def _sync_settings_dialog(self, state: HealthUiState) -> None:
         if state.stage == Stage.READY and state.show_settings:
-            if self._settings_dialog is None:
+            created = self._settings_dialog is None
+            if created:
                 dialog = SettingsDialog(self.controller, self)
                 dialog.finished.connect(self._on_settings_finished)
                 self._settings_dialog = dialog
+            assert self._settings_dialog is not None
             self._settings_dialog.render(state)
-            self._settings_dialog.show()
-            self._settings_dialog.raise_()
-            self._settings_dialog.activateWindow()
+            # 只在首次打开 / 重新显示时置顶并激活：首页卡片等子对话框打开期间，
+            # 状态变化重建设置内容时不能把父级设置窗口再次 raise，否则会盖住正在操作的子弹窗。
+            if created or not self._settings_dialog.isVisible():
+                self._settings_dialog.show()
+                self._settings_dialog.raise_()
+                self._settings_dialog.activateWindow()
         else:
             self._close_settings_dialog()
 
