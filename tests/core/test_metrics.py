@@ -181,8 +181,8 @@ def test_activity_data_groups_match_android_semantics() -> None:
     assert by_title["海拔"]["累计下降"] == ("14", "米")
     assert by_title["海拔"]["海拔范围"] == ("20–42", "米")
     assert "功率与踏频" not in by_title
-    # 时间 / 速度 / 心率 / 海拔四组始终固定三项。
-    for title in ("时间", "速度", "心率", "海拔"):
+    # 时间 / 心率 / 速度 / 海拔四组始终固定三项，与运动曲线顺序一致。
+    for title in ("时间", "心率", "速度", "海拔"):
         assert len(groups[[g.title for g in groups].index(title)].items) == 3
 
     training = {
@@ -240,7 +240,7 @@ def test_activity_data_groups_match_android_semantics() -> None:
     strength = fixture_activities()[2]
     strength_groups = build_data_groups(strength, imperial=False)
     strength_titles = [group.title for group in strength_groups]
-    assert strength_titles == ["时间", "速度", "心率", "海拔"]
+    assert strength_titles == ["时间", "心率", "速度", "海拔"]
     assert all(len(group.items) == 3 for group in strength_groups)
     strength_by_title = {
         group.title: {item.label: (item.value, item.unit) for item in group.items}

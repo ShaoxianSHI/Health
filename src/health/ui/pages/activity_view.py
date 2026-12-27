@@ -159,6 +159,19 @@ def build_data_groups(activity: ActivityRecord, imperial: bool) -> list[MetricGr
         )
     )
 
+    groups.append(
+        MetricGroup(
+            "favorite_fill",
+            HEART,
+            "心率",
+            (
+                _heart_metric("平均心率", activity.average_heart_rate),
+                _heart_metric("最高心率", activity.max_heart_rate),
+                _heart_metric("最低心率", activity.min_heart_rate),
+            ),
+        )
+    )
+
     # 速度 / 配速固定三项：平均、最高、平均移动。
     groups.append(
         MetricGroup(
@@ -187,19 +200,6 @@ def build_data_groups(activity: ActivityRecord, imperial: bool) -> list[MetricGr
                     imperial,
                     is_foot,
                 ),
-            ),
-        )
-    )
-
-    groups.append(
-        MetricGroup(
-            "favorite_fill",
-            HEART,
-            "心率",
-            (
-                _heart_metric("平均心率", activity.average_heart_rate),
-                _heart_metric("最高心率", activity.max_heart_rate),
-                _heart_metric("最低心率", activity.min_heart_rate),
             ),
         )
     )

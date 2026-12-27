@@ -704,7 +704,7 @@ def test_activity_detail_shows_curves_and_switches_time_distance_axis(make_windo
     page = window._page
     panel = _card(page, "activityPanel")
     assert _has_text(panel, "运动曲线")
-    # 运动数据固定展示三时间 / 三速度 / 三心率 / 三海拔（缺失项显示「—」）。
+    # 运动数据固定展示三时间 / 三心率 / 三速度 / 三海拔（缺失项显示「—」）。
     for expected in (
         "用时",
         "移动用时",
