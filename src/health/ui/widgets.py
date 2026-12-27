@@ -437,9 +437,12 @@ class IconButton(QAbstractButton):
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
     def _resolved_color(self, palette: Palette) -> QColor:
+        # 必须返回 QColor 副本：禁用态会在 paintEvent 里 setAlphaF(0.35)，
+        # 若直接返回调色板里共享的 QColor 会把全局 primary 的透明度永久改掉
+        # （表现为选中日期块、刷新 / 设置图标等所有强调色变淡）。
         if self._color is not None:
             return QColor(self._color)
-        return {
+        color = {
             "primary": palette.primary,
             "variant": palette.on_surface_variant,
             "surface": palette.on_surface,
@@ -447,6 +450,7 @@ class IconButton(QAbstractButton):
             "tertiary": palette.tertiary,
             "onErrorContainer": palette.on_error_container,
         }.get(self._role, palette.primary)
+        return QColor(color)
 
     def set_icon(self, icon_name: str) -> None:
         self._icon_name = icon_name

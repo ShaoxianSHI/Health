@@ -356,3 +356,18 @@ def test_app_icon_follows_macos_icon_grid() -> None:
     # 画布四角必须透明（留白）
     assert image.pixelColor(0, 0).alpha() == 0
     assert image.pixelColor(width - 1, height - 1).alpha() == 0
+
+
+def test_disabled_icon_button_does_not_mutate_shared_palette_color(qt_app) -> None:
+    from health.ui.theme import current_palette
+
+    apply_theme(qt_app, "light")
+    primary = current_palette().primary
+    assert primary.name() == "#0066cc"
+    assert primary.alpha() == 255
+    button = IconButton("refresh", "刷新")
+    button.setEnabled(False)
+    assert not _show(button, 28, 28).isNull()
+    button.close()
+    assert current_palette().primary.alpha() == 255
+    assert current_palette().primary.name() == "#0066cc"
