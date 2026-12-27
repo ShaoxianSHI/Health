@@ -724,7 +724,6 @@ class WorkspacePage(FixedPage):
         card.setFixedHeight(KPI_CARD_HEIGHT)
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         card.setAccessibleName(f"{title} {value} {unit or ''}".strip())
-        card.setToolTip(f"点击查看{title}详情")
         card.clicked.connect(lambda k=kind: self.controller.open_metric(k))
 
         top = hbox(4)
@@ -761,7 +760,6 @@ class WorkspacePage(FixedPage):
         caption_label = make_label(caption, "labelMedium", "variant", size=11)
         caption_label.setProperty("designRole", "kpiCaption")
         caption_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        caption_label.setToolTip(caption)
         card.body.addWidget(caption_label)
         card.body.addStretch(1)
 

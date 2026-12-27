@@ -169,6 +169,7 @@ def test_workspace_day_overview_shows_sidebar_kpis_and_detail(make_window) -> No
     ]
     for card in cards:
         assert card.height() == 128
+        assert card.toolTip() == ""
     widths = {card.width() for card in cards}
     assert max(widths) - min(widths) <= 1
 
