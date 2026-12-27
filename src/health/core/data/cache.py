@@ -35,6 +35,7 @@ from health.core.model import (
     SpO2Sample,
     SpO2Series,
     UserProfile,
+    WeightRecord,
 )
 
 SNAPSHOT_VERSION = 6
@@ -62,6 +63,7 @@ def encode_snapshot(snapshot: HealthSnapshot) -> str:
             _encode_body_battery_report(item) for item in snapshot.body_battery_reports
         ],
         "heartRateZones": [_encode_heart_rate_zone(item) for item in snapshot.heart_rate_zones],
+        "weights": [_encode_weight(item) for item in snapshot.weights],
         "loadedRanges": [
             [item.from_date.isoformat(), item.to_date.isoformat()]
             for item in snapshot.loaded_ranges
@@ -236,6 +238,22 @@ def _encode_activity(item: ActivityRecord) -> dict[str, Any]:
     if item.route_points:
         data["routePoints"] = [[point.latitude, point.longitude] for point in item.route_points]
     return data
+
+
+def _encode_weight(item: WeightRecord) -> dict[str, Any]:
+    return {
+        "timestampMillis": item.timestamp_millis,
+        "date": item.date.isoformat(),
+        "weightGrams": item.weight_grams,
+        "bmi": item.bmi,
+        "bodyFatPercent": item.body_fat_percent,
+        "bodyWaterPercent": item.body_water_percent,
+        "boneMassGrams": item.bone_mass_grams,
+        "muscleMassGrams": item.muscle_mass_grams,
+        "visceralFat": item.visceral_fat,
+        "metabolicAge": item.metabolic_age,
+        "weightDeltaGrams": item.weight_delta_grams,
+    }
 
 
 def _encode_heart_rate_series(series: HeartRateSeries) -> dict[str, Any]:
@@ -623,6 +641,26 @@ def _decode_activity(data: dict[str, Any]) -> ActivityRecord | None:
     )
 
 
+def _decode_weight(data: dict[str, Any]) -> WeightRecord | None:
+    day = _parse_date(data.get("date"))
+    weight = _float_or_none(data, "weightGrams")
+    if day is None or weight is None or weight <= 0.0:
+        return None
+    return WeightRecord(
+        timestamp_millis=_int_or_none(data, "timestampMillis") or 0,
+        date=day,
+        weight_grams=weight,
+        bmi=_float_or_none(data, "bmi"),
+        body_fat_percent=_float_or_none(data, "bodyFatPercent"),
+        body_water_percent=_float_or_none(data, "bodyWaterPercent"),
+        bone_mass_grams=_float_or_none(data, "boneMassGrams"),
+        muscle_mass_grams=_float_or_none(data, "muscleMassGrams"),
+        visceral_fat=_float_or_none(data, "visceralFat"),
+        metabolic_age=_float_or_none(data, "metabolicAge"),
+        weight_delta_grams=_float_or_none(data, "weightDeltaGrams"),
+    )
+
+
 def _decode_heart_rate_series(data: dict[str, Any]) -> HeartRateSeries | None:
     day = _parse_date(data.get("date"))
     if day is None:
@@ -818,6 +856,11 @@ def decode_snapshot(raw: str) -> HealthSnapshot | None:
         heart_rate_zones = [
             _decode_heart_rate_zone(entry) for entry in _objects(root.get("heartRateZones"))
         ]
+        weights = [
+            item
+            for item in (_decode_weight(entry) for entry in _objects(root.get("weights")))
+            if item is not None
+        ]
         return HealthSnapshot(
             profile=_decode_profile(profile_data) if profile_data is not None else None,
             daily=tuple(sorted(daily, key=lambda item: item.date)),
@@ -833,6 +876,7 @@ def decode_snapshot(raw: str) -> HealthSnapshot | None:
             loaded_from=_parse_date(root.get("loadedFrom")),
             loaded_to=_parse_date(root.get("loadedTo")),
             synced_at_millis=_int_or_none(root, "syncedAtMillis") or 0,
+            weights=tuple(sorted(weights, key=lambda item: item.timestamp_millis)),
         )
     except Exception:
         return None

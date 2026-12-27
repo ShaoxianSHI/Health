@@ -41,6 +41,7 @@ class MetricKind(StrEnum):
     INTENSITY = "intensity"
     SPO2 = "spo2"
     HRV = "hrv"
+    WEIGHT = "weight"
 
 
 _METRIC_TITLES = {
@@ -54,6 +55,7 @@ _METRIC_TITLES = {
     MetricKind.INTENSITY: "强度分钟",
     MetricKind.SPO2: "血氧",
     MetricKind.HRV: "HRV",
+    MetricKind.WEIGHT: "体重",
 }
 
 _METRIC_ICONS = {
@@ -67,6 +69,7 @@ _METRIC_ICONS = {
     MetricKind.INTENSITY: "whatshot_fill",
     MetricKind.SPO2: "bloodtype_fill",
     MetricKind.HRV: "timeline_fill",
+    MetricKind.WEIGHT: "monitor_weight_fill",
 }
 
 
@@ -117,6 +120,7 @@ def metric_unit(kind: MetricKind) -> str | None:
         MetricKind.INTENSITY: "分钟",
         MetricKind.SPO2: "%",
         MetricKind.HRV: "ms",
+        MetricKind.WEIGHT: "公斤",
     }[kind]
 
 
@@ -128,6 +132,8 @@ def metric_value_text(kind: MetricKind, value: float) -> str:
         MetricKind.INTENSITY,
     }:
         return format_int(int(math.floor(value + 0.5)))
+    if kind == MetricKind.WEIGHT:
+        return format_decimal(value, 1)
     return format_decimal(value, 0)
 
 
@@ -141,6 +147,9 @@ def metric_series(
         if kind == MetricKind.SLEEP:
             sleep = snapshot.sleep_on(day)
             value = float(sleep.score) if sleep and sleep.score is not None else None
+        elif kind == MetricKind.WEIGHT:
+            weight = snapshot.weight_on(day)
+            value = weight.weight_kg if weight is not None else None
         else:
             daily = snapshot.daily_on(day)
             value = None
@@ -267,6 +276,8 @@ def metric_subtitle(
         if daily is None or daily.spo2_lowest is None:
             return ""
         return f"最低 {format_decimal(daily.spo2_lowest, 0)}%"
+    if kind == MetricKind.WEIGHT:
+        return ""
     # 剩余分支为 HRV
     if hrv is None:
         return ""

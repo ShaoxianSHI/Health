@@ -18,6 +18,7 @@ from health.core.model import (
     HrvRecord,
     SleepRecord,
     UserProfile,
+    WeightRecord,
 )
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -199,6 +200,34 @@ def make_snapshot(*, enrich: bool = True) -> HealthSnapshot:
         loaded_from=date(2026, 11, 15),
         loaded_to=date(2026, 12, 14),
         synced_at_millis=1_797_250_000_000,
+        weights=(
+            WeightRecord(
+                timestamp_millis=1_797_076_800_000,
+                date=date(2026, 12, 12),
+                weight_grams=70_000.0,
+                bmi=22.6,
+                body_fat_percent=18.8,
+                body_water_percent=54.6,
+                bone_mass_grams=3_100.0,
+                muscle_mass_grams=52_200.0,
+                visceral_fat=5.0,
+                metabolic_age=27.0,
+                weight_delta_grams=500.0,
+            ),
+            WeightRecord(
+                timestamp_millis=1_797_253_200_000,
+                date=date(2026, 12, 14),
+                weight_grams=69_500.0,
+                bmi=22.4,
+                body_fat_percent=18.2,
+                body_water_percent=55.1,
+                bone_mass_grams=3_120.0,
+                muscle_mass_grams=52_400.0,
+                visceral_fat=4.0,
+                metabolic_age=26.0,
+                weight_delta_grams=-500.0,
+            ),
+        ),
     )
 
 

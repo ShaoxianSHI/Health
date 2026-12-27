@@ -18,6 +18,7 @@ from datetime import date
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtWidgets import QLabel, QScrollArea, QWidget
 
+from health.core.data.preferences import DashboardCardLayout
 from health.core.metrics import MetricKind
 from health.ui.charts import Sparkline, TrendBarChart
 from health.ui.design import (
@@ -211,7 +212,8 @@ def test_design_tokens_sit_on_8pt_grid_and_type_hierarchy() -> None:
     for name, value in tokens.items():
         assert value % GRID_UNIT == 0, f"{name}={value} 不是 {GRID_UNIT}pt 栅格的整数倍"
     assert KPI_COLUMNS == 5
-    assert len(KPI_ORDER) == 10 == 2 * KPI_COLUMNS
+    assert len(KPI_ORDER) == 11
+    assert len(DashboardCardLayout().visible_kinds) == 10 == 2 * KPI_COLUMNS
     assert DETAIL_SPLIT_LEFT + DETAIL_SPLIT_RIGHT == 100
     assert ACTIVITY_SPLIT_LEFT == ACTIVITY_SPLIT_RIGHT == 50
     # 层级：页头与 KPI 数值同级且明显大于卡片标题，随后逐级递减。
@@ -308,7 +310,9 @@ def test_kpi_cards_are_uniform_readable_and_fill_their_cards(make_window, settle
     cards = _kpi_cards(page)
     widths = {card.width() for card in cards}
     assert max(widths) - min(widths) <= 1
-    assert [card.property("metricKind") for card in cards] == [kind.value for kind in KPI_ORDER]
+    assert [card.property("metricKind") for card in cards] == [
+        kind.value for kind in DashboardCardLayout().visible_kinds
+    ]
     assert _kpi(page, MetricKind.STEPS).property("selected") is True
     assert sum(1 for card in cards if card.property("selected") is True) == 1
 
@@ -424,7 +428,7 @@ def test_detail_panel_split_and_all_metrics_fill(make_window, settle) -> None:
     main_x = sidebar_rect.x() + sidebar_rect.width() + GUTTER
     main_width = base_page.width() - PAGE_MARGIN_X - main_x
 
-    for kind in MetricKind:
+    for kind in DashboardCardLayout().visible_kinds:
         controller.open_metric(kind)
         settle()
         settle()

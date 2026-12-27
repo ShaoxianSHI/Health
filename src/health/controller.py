@@ -18,6 +18,7 @@ from enum import StrEnum
 from PySide6.QtCore import QObject, Qt, Signal
 
 from health.core.data.credentials import CredentialStoreError
+from health.core.data.preferences import DashboardCardLayout, PreferencesStore
 from health.core.data.repository import (
     GarminNotConnectedError,
     HealthRepository,
@@ -61,6 +62,7 @@ class HealthUiState:
     open_activity_id: int | None = None
     open_metric: MetricKind | None = None
     show_settings: bool = False
+    card_layout: DashboardCardLayout = DashboardCardLayout()
     fatal_error: str | None = None
 
 
@@ -158,12 +160,15 @@ class HealthController(QObject):
         *,
         now: Callable[[], int] | None = None,
         executor: object | None = None,
+        preferences: PreferencesStore | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._repository = repository
+        self._preferences = preferences
+        self._card_layout = preferences.load() if preferences is not None else DashboardCardLayout()
         self._now_millis = now or now_millis
-        self._state = HealthUiState()
+        self._state = HealthUiState(card_layout=self._card_layout)
         self._main_thread = threading.current_thread()
         self._owns_executor = executor is None
         self._executor: object = executor if executor is not None else SerialExecutor()
@@ -237,7 +242,11 @@ class HealthController(QObject):
         cached = self._repository.load_snapshot()
         if not has_key:
             self._canonical_snapshot = None
-            self._post(lambda: self._set_state(HealthUiState(stage=Stage.ONBOARDING)))
+            self._post(
+                lambda: self._set_state(
+                    HealthUiState(stage=Stage.ONBOARDING, card_layout=self._card_layout)
+                )
+            )
             return
         if cached is not None and cached.profile is not None:
             today = today_for(cached, self._now_millis())
@@ -290,7 +299,7 @@ class HealthController(QObject):
         def done() -> None:
             self._set_state(
                 replace(
-                    HealthUiState(stage=Stage.READY),
+                    HealthUiState(stage=Stage.READY, card_layout=self._card_layout),
                     snapshot=fresh,
                     selected_date=today,
                     visible_month=YearMonth.from_date(today),
@@ -436,6 +445,7 @@ class HealthController(QObject):
                 HealthUiState(
                     stage=Stage.ONBOARDING,
                     onboarding_notice=SESSION_EXPIRED_NOTICE,
+                    card_layout=self._card_layout,
                 )
             )
 
@@ -451,7 +461,11 @@ class HealthController(QObject):
             _LOGGER.warning("断开连接时清理本机数据失败")
         self._canonical_snapshot = None
         self._last_requested_range = None
-        self._post(lambda: self._set_state(HealthUiState(stage=Stage.ONBOARDING)))
+        self._post(
+            lambda: self._set_state(
+                HealthUiState(stage=Stage.ONBOARDING, card_layout=self._card_layout)
+            )
+        )
 
     # ------------------------------------------------------------------ 导航与选择
 
@@ -532,6 +546,23 @@ class HealthController(QObject):
 
     def close_metric(self) -> None:
         self._update(open_metric=None)
+
+    def update_card_layout(self, layout: DashboardCardLayout) -> None:
+        normalized = layout.normalized()
+        self._card_layout = normalized
+        if self._preferences is not None:
+            self._preferences.save(normalized)
+        visible = normalized.visible_kinds
+        open_metric = self._state.open_metric
+        if open_metric is not None and open_metric not in visible:
+            open_metric = visible[0]
+        self._update(card_layout=normalized, open_metric=open_metric)
+
+    def toggle_card_visible(self, kind: MetricKind, visible: bool) -> None:
+        self.update_card_layout(self._card_layout.with_visibility(kind, visible))
+
+    def move_card(self, kind: MetricKind, delta: int) -> None:
+        self.update_card_layout(self._card_layout.moved(kind, delta))
 
     def masked_api_key(self) -> str:
         return self._repository.masked_api_key() or ""

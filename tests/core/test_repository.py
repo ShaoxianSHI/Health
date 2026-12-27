@@ -65,6 +65,7 @@ class StubApi:
         self.activity_detail = gp.parse_activity_detail(fixture("activity_detail.json"))
         self.zones = gp.parse_heart_rate_zones(fixture("heart_rate_zones.json"))
         self.body_battery = gp.parse_body_battery_reports(fixture("body_battery.json"))
+        self.weights = gp.parse_weights(fixture("weights.json"))
         self.heart_rate: HeartRateSeries | None = None
         self.spo2: SpO2Series | None = None
         self.hrv_series: HrvSeries | None = None
@@ -160,6 +161,11 @@ class StubApi:
         self._check("fetch_body_battery_reports", token)
         self.calls.append(("body_battery", from_date, to_date))
         return [item for item in self.body_battery if from_date <= item.date <= to_date]
+
+    def fetch_weights(self, token: str, from_date: date, to_date: date):
+        self._check("fetch_weights", token)
+        self.calls.append(("weights", from_date, to_date))
+        return [item for item in self.weights if from_date <= item.date <= to_date]
 
     def fetch_heart_rate_zones(self, token: str):
         self._check("fetch_heart_rate_zones", token)
@@ -365,6 +371,7 @@ def test_optional_data_failure_does_not_block_main_sync(tmp_path) -> None:
             "fetch_body_battery_reports",
             "fetch_heart_rate_zones",
             "fetch_heart_rate_series",
+            "fetch_weights",
         }
     )
     snapshot = repo.sync(repo.load_snapshot(), FIXED_TODAY, FIXED_TODAY)
@@ -375,6 +382,7 @@ def test_optional_data_failure_does_not_block_main_sync(tmp_path) -> None:
     assert snapshot.hrv_series == ()
     assert snapshot.body_battery_reports == ()
     assert snapshot.heart_rate_zones == ()
+    assert snapshot.weights == ()
 
 
 # ---------------------------------------------------------------------------
@@ -505,6 +513,14 @@ def test_sync_merges_records_ranges_tracks_and_daily_series(tmp_path) -> None:
         FIXED_TODAY,
     ]
     assert merged.heart_rate_zones[0].sport == "DEFAULT"
+    # 体重接口按范围合并：新测量写入，范围外保留。
+    assert [item.date for item in merged.weights] == [
+        date(2026, 12, 12),
+        FIXED_TODAY,
+        FIXED_TODAY,
+    ]
+    assert merged.weight_on(FIXED_TODAY) is not None
+    assert merged.weight_on(FIXED_TODAY).weight_kg == pytest.approx(69.5)
 
 
 def test_sync_does_not_fetch_files_and_load_file_supplies_track_and_samples(

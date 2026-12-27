@@ -1,0 +1,100 @@
+{
+  "dailyWeightSummaries": [
+    {
+      "summaryDate": "2026-12-12",
+      "numOfWeightEntries": 1,
+      "minWeight": 70000.0,
+      "maxWeight": 70000.0,
+      "latestWeight": {
+        "date": 1797076800000,
+        "calendarDate": "2026-12-12",
+        "weight": 70000.0,
+        "bmi": 22.6,
+        "bodyFat": 18.8,
+        "bodyWater": 54.6,
+        "boneMass": 3100.0,
+        "muscleMass": 52200.0,
+        "physiqueRating": 7.0,
+        "visceralFat": 5.0,
+        "metabolicAge": 27.0,
+        "timestampGMT": 1797048000000,
+        "weightDelta": 500.0
+      },
+      "allWeightMetrics": [
+        {
+          "date": 1797076800000,
+          "calendarDate": "2026-12-12",
+          "weight": 70000.0,
+          "bmi": 22.6,
+          "bodyFat": 18.8,
+          "bodyWater": 54.6,
+          "boneMass": 3100.0,
+          "muscleMass": 52200.0,
+          "physiqueRating": 7.0,
+          "visceralFat": 5.0,
+          "metabolicAge": 27.0,
+          "timestampGMT": 1797048000000,
+          "weightDelta": 500.0
+        }
+      ]
+    },
+    {
+      "summaryDate": "2026-12-14",
+      "numOfWeightEntries": 2,
+      "minWeight": 69500.0,
+      "maxWeight": 69800.0,
+      "latestWeight": {
+        "date": 1797253200000,
+        "calendarDate": "2026-12-14",
+        "weight": 69500.0,
+        "bmi": 22.4,
+        "bodyFat": 18.2,
+        "bodyWater": 55.1,
+        "boneMass": 3120.0,
+        "muscleMass": 52400.0,
+        "physiqueRating": 7.0,
+        "visceralFat": 4.0,
+        "metabolicAge": 26.0,
+        "timestampGMT": 1797224400000,
+        "weightDelta": -500.0
+      },
+      "allWeightMetrics": [
+        {
+          "date": 1797253200000,
+          "calendarDate": "2026-12-14",
+          "weight": 69500.0,
+          "bmi": 22.4,
+          "bodyFat": 18.2,
+          "bodyWater": 55.1,
+          "boneMass": 3120.0,
+          "muscleMass": 52400.0,
+          "physiqueRating": 7.0,
+          "visceralFat": 4.0,
+          "metabolicAge": 26.0,
+          "timestampGMT": 1797224400000,
+          "weightDelta": -500.0
+        },
+        {
+          "date": 1797252000000,
+          "calendarDate": "2026-12-14",
+          "weight": 69800.0,
+          "bmi": 22.5,
+          "bodyFat": 18.4,
+          "bodyWater": 55.0,
+          "boneMass": 3120.0,
+          "muscleMass": 52300.0,
+          "physiqueRating": 7.0,
+          "visceralFat": 4.0,
+          "metabolicAge": 26.0,
+          "timestampGMT": 1797223200000,
+          "weightDelta": null
+        }
+      ]
+    }
+  ],
+  "totalAverage": {
+    "from": 1796947200000,
+    "until": 1797292800000,
+    "weight": 69766.7
+  }
+}

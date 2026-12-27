@@ -26,8 +26,10 @@ from health.core.format import (
     format_minutes_compact,
     format_month_day,
     format_signed_int,
+    format_weight,
     sleep_score_label,
     stress_label,
+    weight_value,
 )
 from health.core.metrics import (
     MetricKind,
@@ -93,8 +95,21 @@ def _divider() -> QWidget:
     return holder
 
 
-def _trend_series(snapshot: HealthSnapshot, window_end: date, kind: MetricKind) -> list[TrendPoint]:
+def _trend_series(
+    snapshot: HealthSnapshot, window_end: date, kind: MetricKind, imperial: bool = False
+) -> list[TrendPoint]:
     """窗口最后一天为 ``window_end`` 的 14 天序列（起点由 ``trend_window`` 决定）。"""
+    if kind == MetricKind.WEIGHT:
+        points = metric_series(snapshot, window_end, kind, days=14)
+        if imperial:
+            return [
+                TrendPoint(
+                    point.date,
+                    weight_value(point.value, True) if point.value is not None else None,
+                )
+                for point in points
+            ]
+        return points
     if kind == MetricKind.SLEEP:
         points: list[TrendPoint] = []
         for offset in range(13, -1, -1):
@@ -686,6 +701,56 @@ def _spo2_curve(
     return curve, values
 
 
+def _weight_delta_text(snapshot: HealthSnapshot, record, imperial: bool) -> str:
+    delta_grams = record.weight_delta_grams
+    if delta_grams is None:
+        previous = snapshot.previous_weight(record)
+        if previous is None:
+            return "—"
+        delta_grams = record.weight_grams - previous.weight_grams
+    delta = weight_value(delta_grams / 1000.0, imperial)
+    if delta is None:
+        return "—"
+    sign = "+" if delta > 0 else ""
+    return (
+        f"{sign}{format_decimal(delta, 2)} 公斤"
+        if not imperial
+        else f"{sign}{format_decimal(delta, 2)} 磅"
+    )
+
+
+def _weight_detail(snapshot: HealthSnapshot, selected_date: date, imperial: bool) -> QWidget:
+    record = snapshot.latest_weight(selected_date)
+    if record is None:
+        return _empty("暂无体重记录")
+    items: list[tuple[str, str]] = [
+        ("体重", format_weight(record.weight_kg, imperial)),
+        ("较上次", _weight_delta_text(snapshot, record, imperial)),
+        ("测量日期", format_month_day(record.date)),
+    ]
+    if record.bmi is not None:
+        items.append(("BMI", format_decimal(record.bmi, 1)))
+    if record.body_fat_percent is not None:
+        items.append(("体脂率", f"{format_decimal(record.body_fat_percent, 1)}%"))
+    if record.muscle_mass_grams is not None:
+        items.append(("肌肉量", format_weight(record.muscle_mass_grams / 1000.0, imperial)))
+    if record.body_water_percent is not None:
+        items.append(("体水分", f"{format_decimal(record.body_water_percent, 1)}%"))
+    if record.bone_mass_grams is not None:
+        items.append(("骨量", format_weight(record.bone_mass_grams / 1000.0, imperial)))
+    if record.visceral_fat is not None:
+        items.append(("内脏脂肪", format_decimal(record.visceral_fat, 1)))
+    if record.metabolic_age is not None:
+        items.append(("代谢年龄", f"{format_decimal(record.metabolic_age, 0)} 岁"))
+    holder = QWidget()
+    col = vbox(0)
+    holder.setLayout(col)
+    col.addWidget(section_label("最近记录"))
+    col.addSpacing(6)
+    col.addWidget(FactGrid(items, columns=2, value_size=14), 1)
+    return holder
+
+
 def _build_right(
     snapshot: HealthSnapshot,
     selected_date: date,
@@ -721,6 +786,8 @@ def _build_right(
             col.addSpacing(8)
         col.addWidget(curve, 1)
         return holder
+    if kind == MetricKind.WEIGHT:
+        return _weight_detail(snapshot, selected_date, imperial)
     rows = _rows_for_simple(snapshot, selected_date, kind, imperial)
     holder = QWidget()
     col = vbox(0)
@@ -747,7 +814,7 @@ def build_metric_panel(
     today = controller.today()
     # 以选中日为中心的 14 天窗口：后面不足 7 天时显示到今天为止的全部，前面多显示。
     _window_start, window_end = trend_window(selected_date, today, min_date=snapshot.loaded_from)
-    series = _trend_series(snapshot, window_end, kind)
+    series = _trend_series(snapshot, window_end, kind, imperial)
     values = [point.value for point in series if point.value is not None]
     spo2_only_today = kind == MetricKind.SPO2 and not values
     range_text = f"{format_month_day(series[0].date)} – {format_month_day(series[-1].date)}"

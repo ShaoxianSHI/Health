@@ -92,6 +92,27 @@ class UserProfile:
 
 
 @dataclass(frozen=True)
+class WeightRecord:
+    """一次 Garmin 体重 / 身体成分测量（体重接口返回，体重与身体成分单位为克）。"""
+
+    timestamp_millis: int
+    date: date
+    weight_grams: float
+    bmi: float | None = None
+    body_fat_percent: float | None = None
+    body_water_percent: float | None = None
+    bone_mass_grams: float | None = None
+    muscle_mass_grams: float | None = None
+    visceral_fat: float | None = None
+    metabolic_age: float | None = None
+    weight_delta_grams: float | None = None
+
+    @property
+    def weight_kg(self) -> float:
+        return self.weight_grams / 1000.0
+
+
+@dataclass(frozen=True)
 class BodyBatterySummary:
     latest: int | None = None
     min: int | None = None
@@ -493,6 +514,7 @@ class HealthSnapshot:
     loaded_from: date | None = None
     loaded_to: date | None = None
     synced_at_millis: int = 0
+    weights: tuple[WeightRecord, ...] = ()
 
     def daily_on(self, day: date) -> DailyHealth | None:
         return next((item for item in self.daily if item.date == day), None)
@@ -508,6 +530,25 @@ class HealthSnapshot:
 
     def activity(self, activity_id: int) -> ActivityRecord | None:
         return next((item for item in self.activities if item.id == activity_id), None)
+
+    def weights_on(self, day: date) -> list[WeightRecord]:
+        return sorted(
+            (item for item in self.weights if item.date == day),
+            key=lambda item: item.timestamp_millis,
+        )
+
+    def weight_on(self, day: date) -> WeightRecord | None:
+        matches = self.weights_on(day)
+        return matches[-1] if matches else None
+
+    def latest_weight(self, day: date) -> WeightRecord | None:
+        """截至 ``day``（含）最近一次体重测量。"""
+        matches = [item for item in self.weights if item.date <= day]
+        return max(matches, key=lambda item: item.timestamp_millis, default=None)
+
+    def previous_weight(self, record: WeightRecord) -> WeightRecord | None:
+        prior = [item for item in self.weights if item.timestamp_millis < record.timestamp_millis]
+        return max(prior, key=lambda item: item.timestamp_millis, default=None)
 
     def heart_rate_on(self, day: date) -> HeartRateSeries | None:
         return next((item for item in self.heart_rate_series if item.date == day), None)
@@ -582,5 +623,6 @@ __all__ = [
     "SpO2Sample",
     "SpO2Series",
     "UserProfile",
+    "WeightRecord",
     "YearMonth",
 ]

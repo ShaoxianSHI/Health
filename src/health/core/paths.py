@@ -47,6 +47,11 @@ def snapshot_file(*, base: Path | None = None) -> Path:
     return app_state_dir(base=base) / SNAPSHOT_FILE_NAME
 
 
+def preferences_file(*, base: Path | None = None) -> Path:
+    """本机界面偏好（首页卡片顺序 / 显隐等），不包含任何健康数据或凭据。"""
+    return app_state_dir(base=base) / "preferences.json"
+
+
 def log_file(*, base: Path | None = None) -> Path:
     """应用日志文件。"""
     return app_state_dir(base=base) / LOG_DIR_NAME / LOG_FILE_NAME
@@ -82,6 +87,7 @@ __all__ = [
     "app_state_dir",
     "icon_file",
     "log_file",
+    "preferences_file",
     "resources_dir",
     "snapshot_file",
 ]

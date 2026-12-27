@@ -164,6 +164,23 @@ def format_distance(meters: float | None, imperial: bool, decimals: int = 2) -> 
     return f"{format_decimal(value, decimals)} {distance_unit(imperial)}"
 
 
+def weight_value(kilograms: float | None, imperial: bool) -> float | None:
+    if kilograms is None or not math.isfinite(kilograms):
+        return None
+    return kilograms / 0.45359237 if imperial else kilograms
+
+
+def weight_unit(imperial: bool) -> str:
+    return "磅" if imperial else "公斤"
+
+
+def format_weight(kilograms: float | None, imperial: bool, decimals: int = 1) -> str:
+    value = weight_value(kilograms, imperial)
+    if value is None:
+        return "—"
+    return f"{format_decimal(value, decimals)} {weight_unit(imperial)}"
+
+
 def format_speed_kmh(meters_per_second: float | None, imperial: bool) -> str:
     if meters_per_second is None or not math.isfinite(meters_per_second):
         return "—"
@@ -385,6 +402,7 @@ __all__ = [
     "format_speed_kmh",
     "format_sync_time",
     "format_weekday",
+    "format_weight",
     "hrv_status_label",
     "hrv_status_tone",
     "sleep_score_label",
@@ -394,5 +412,7 @@ __all__ = [
     "training_effect_label",
     "training_effect_scale_label",
     "weekday_char",
+    "weight_unit",
+    "weight_value",
     "workout_feel_label",
 ]

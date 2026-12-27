@@ -18,6 +18,7 @@ from health.ui.main_window import MainWindow
 from health.ui.pages.activity_charts import ActivityCurvePlaceholder, ActivityCurveSection
 from health.ui.pages.activity_view import build_activity_panel
 from health.ui.pages.base import ScrollPage
+from health.ui.pages.card_layout import CardLayoutDialog
 from health.ui.pages.onboarding import OnboardingPage
 from health.ui.pages.settings import SettingsDialog
 from health.ui.pages.status import FatalErrorPage, LoadingPage
@@ -163,7 +164,9 @@ def test_workspace_day_overview_shows_sidebar_kpis_and_detail(make_window) -> No
         if card.isVisible() and card.property("designRole") == "kpiCard"
     ]
     assert len(cards) == 10
-    assert [card.property("metricKind") for card in cards] == [kind.value for kind in KPI_ORDER]
+    assert [card.property("metricKind") for card in cards] == [
+        kind.value for kind in KPI_ORDER if kind != MetricKind.WEIGHT
+    ]
     for card in cards:
         assert card.height() == 128
     widths = {card.width() for card in cards}
@@ -338,7 +341,34 @@ def test_kpi_click_switches_same_detail_panel_without_navigation(make_window, se
             "150 分钟",
         ],
     }
+    specific[MetricKind.WEIGHT] = [
+        "体重",
+        "最近记录",
+        "69.5",
+        "公斤",
+        "较上次",
+        "-0.50 公斤",
+        "测量日期",
+        "12月14日",
+        "BMI",
+        "22.4",
+        "体脂率",
+        "18.2%",
+        "肌肉量",
+        "52.4 公斤",
+        "体水分",
+        "55.1%",
+        "骨量",
+        "3.1 公斤",
+        "内脏脂肪",
+        "4.0",
+        "代谢年龄",
+        "26 岁",
+    ]
     assert set(specific) == set(MetricKind)
+    # 体重默认隐藏；开启后循环验证全部 11 张卡片。
+    controller.toggle_card_visible(MetricKind.WEIGHT, True)
+    settle()
     for kind in MetricKind:
         _click(_kpi(window._page, kind))
         settle()
@@ -856,6 +886,86 @@ def test_activity_detail_fetches_fit_file_for_curves_on_demand(make_window, sett
     assert _has_text(panel, "运动曲线")
 
 
+def test_card_layout_dialog_controls_visibility_and_order(make_window, settle) -> None:
+    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
+    page = window._page
+    assert (
+        len(
+            [
+                c
+                for c in page.findChildren(Card)
+                if c.isVisible() and c.property("designRole") == "kpiCard"
+            ]
+        )
+        == 10
+    )
+
+    dialog = CardLayoutDialog(controller)
+    dialog.show()
+    settle()
+    # 默认隐藏体重；点击切换后在首页出现第 11 张卡片。
+    weight_toggle = next(
+        chip for chip in dialog.findChildren(ChipButton) if chip.accessibleName() == "体重 显示切换"
+    )
+    assert weight_toggle.text() == "隐藏"
+    _click(weight_toggle)
+    settle()
+    assert controller.state.card_layout.is_visible(MetricKind.WEIGHT) is True
+    page = window._page
+    cards = sorted(
+        [
+            c
+            for c in page.findChildren(Card)
+            if c.isVisible() and c.property("designRole") == "kpiCard"
+        ],
+        key=lambda c: (c.mapTo(page, QPoint(0, 0)).y(), c.mapTo(page, QPoint(0, 0)).x()),
+    )
+    assert len(cards) == 11
+    assert cards[-1].property("metricKind") == MetricKind.WEIGHT.value
+
+    # 上移体重卡片：顺序写入控制器状态与首页网格。
+    weight_up = next(
+        b for b in dialog.findChildren(IconButton) if b.accessibleName() == "体重 上移"
+    )
+    _click(weight_up)
+    settle()
+    assert controller.state.card_layout.order[-2:] == (
+        MetricKind.WEIGHT,
+        MetricKind.SPO2,
+    )
+    page = window._page
+    cards = sorted(
+        [
+            c
+            for c in page.findChildren(Card)
+            if c.isVisible() and c.property("designRole") == "kpiCard"
+        ],
+        key=lambda c: (c.mapTo(page, QPoint(0, 0)).y(), c.mapTo(page, QPoint(0, 0)).x()),
+    )
+    assert cards[-2].property("metricKind") == MetricKind.WEIGHT.value
+
+    # 再切回隐藏，体重卡片从首页移除。
+    weight_toggle = next(
+        chip for chip in dialog.findChildren(ChipButton) if chip.accessibleName() == "体重 显示切换"
+    )
+    assert weight_toggle.text() == "显示"
+    _click(weight_toggle)
+    settle()
+    assert controller.state.card_layout.is_visible(MetricKind.WEIGHT) is False
+    page = window._page
+    assert (
+        len(
+            [
+                c
+                for c in page.findChildren(Card)
+                if c.isVisible() and c.property("designRole") == "kpiCard"
+            ]
+        )
+        == 10
+    )
+    dialog.close()
+
+
 # ---------------------------------------------------------------------------
 # 按需补拉
 # ---------------------------------------------------------------------------
@@ -932,6 +1042,7 @@ def test_settings_dialog_actions_replace_key_and_disconnect(
     for expected in (
         "Garmin 账户",
         "Garmin Connect",
+        "首页卡片",
         "GCDC_7c2e…91ab",
         "关于",
         "版本 0.1.0",
@@ -939,6 +1050,7 @@ def test_settings_dialog_actions_replace_key_and_disconnect(
     ):
         assert _has_text(dialog, expected), expected
     assert "已连接" in {pill.accessibleName() for pill in dialog.findChildren(Pill)}
+    assert _button_by_text(dialog, "自定义卡片…").isVisible()
 
     _click(_button_by_text(dialog, "更换 API Key"))
     settle()
@@ -1093,6 +1205,8 @@ def test_all_pages_render_and_grab_in_light_and_dark(qt_app, make_window, settle
         assert _has_text(window._page, "本月小结")
         assert not window.grab().isNull()
 
+        controller.toggle_card_visible(MetricKind.WEIGHT, True)
+        settle()
         for kind in MetricKind:
             controller.open_metric(kind)
             settle()

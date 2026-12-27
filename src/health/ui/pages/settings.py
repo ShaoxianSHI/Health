@@ -14,6 +14,7 @@ from health.ui.design import (
     SETTINGS_WIDTH,
 )
 from health.ui.pages.base import error_banner_if_needed
+from health.ui.pages.card_layout import CardLayoutDialog
 from health.ui.theme import current_palette
 from health.ui.widgets import (
     Button,
@@ -120,7 +121,33 @@ class SettingsDialog(QDialog):
         disconnect_button.clicked.connect(self._confirm_disconnect)
         actions.addWidget(disconnect_button, 0, Qt.AlignmentFlag.AlignVCenter)
         panel.body.addWidget(actions_holder)
-        panel.body.addSpacing(12)
+        panel.body.addSpacing(10)
+        panel.body.addWidget(hline())
+        panel.body.addSpacing(8)
+
+        cards_row = hbox(8)
+        cards_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        cards_row.addWidget(
+            make_label("首页卡片", "bodyMedium", weight=600),
+            0,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
+        cards_row.addWidget(
+            make_label(
+                f"{len(state.card_layout.visible_kinds)} 张显示中",
+                "bodySmall",
+                "variant",
+                tabular=True,
+            ),
+            0,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
+        cards_row.addStretch(1)
+        cards_button = Button("自定义卡片…", kind="secondary", height=28, text_size=12)
+        cards_button.clicked.connect(self._open_card_layout)
+        cards_row.addWidget(cards_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        panel.body.addLayout(cards_row)
+        panel.body.addSpacing(8)
         panel.body.addWidget(hline())
         panel.body.addSpacing(10)
 
@@ -169,6 +196,10 @@ class SettingsDialog(QDialog):
                 widget.deleteLater()
             else:
                 SettingsDialog._clear_layout(item.layout())
+
+    def _open_card_layout(self) -> None:
+        dialog = CardLayoutDialog(self.controller, self)
+        dialog.exec()
 
     def _confirm_disconnect(self) -> None:
         dialog = QDialog(self)

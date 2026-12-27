@@ -31,6 +31,7 @@ from health.core.model import (
     SleepRecord,
     SpO2Series,
     UserProfile,
+    WeightRecord,
 )
 
 DEFAULT_BASE_URL = "https://personal.connectapi.garmin.com"
@@ -244,6 +245,18 @@ class GarminApi:
             "activity detail",
             lambda: garmin_parser.parse_activity_detail(
                 self._get_json(f"/activity-service/activity/{activity_id}", token)
+            ),
+        )
+
+    def fetch_weights(self, token: str, from_date: date, to_date: date) -> list[WeightRecord]:
+        return self._parse(
+            "weights",
+            lambda: garmin_parser.parse_weights(
+                self._get_json(
+                    f"/weight-service/weight/range/{from_date.isoformat()}/"
+                    f"{to_date.isoformat()}?includeAll=true",
+                    token,
+                )
             ),
         )
 

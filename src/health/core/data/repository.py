@@ -21,6 +21,7 @@ from health.core.model import (
     HealthSnapshot,
     HrvRecord,
     SleepRecord,
+    WeightRecord,
 )
 
 TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000
@@ -119,6 +120,25 @@ def _merge_body_battery_reports(
     else:
         merged = list(existing)
     return tuple(sorted((item for item in merged if item.date >= keep_from), key=lambda x: x.date))
+
+
+def _merge_weights(
+    existing: tuple[WeightRecord, ...],
+    fetched: list[WeightRecord],
+    from_date: date,
+    to_date: date,
+) -> tuple[WeightRecord, ...]:
+    kept = [item for item in existing if not (from_date <= item.date <= to_date)]
+    seen: set[tuple[date, int]] = set()
+    merged: list[WeightRecord] = []
+    for item in [*kept, *fetched]:
+        key = (item.date, item.timestamp_millis)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    merged.sort(key=lambda item: item.timestamp_millis)
+    return tuple(merged)
 
 
 class HealthRepository:
@@ -258,6 +278,11 @@ class HealthRepository:
         heart_rate_zones = self._optional(
             lambda: self._with_token(lambda token: self.api.fetch_heart_rate_zones(token))
         )
+        weights = self._optional(
+            lambda: self._with_token(
+                lambda token: self.api.fetch_weights(token, from_date, to_date)
+            )
+        )
 
         ranges = merge_ranges(list(base.loaded_ranges), DateRange(from_date, to_date))
         cached_files = {
@@ -317,6 +342,11 @@ class HealthRepository:
             loaded_from=min((item.from_date for item in ranges), default=None),
             loaded_to=max((item.to_date for item in ranges), default=None),
             synced_at_millis=self._now_millis(),
+            weights=(
+                _merge_weights(base.weights, weights, from_date, to_date)
+                if weights is not None
+                else base.weights
+            ),
         )
         self.cache.write(merged)
         return merged

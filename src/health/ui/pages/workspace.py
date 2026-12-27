@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from health.controller import HealthUiState
+from health.core.data.preferences import DEFAULT_CARD_ORDER
 from health.core.format import (
     activity_type_label,
     distance_unit,
@@ -34,11 +36,14 @@ from health.core.format import (
     format_hours_minutes,
     format_int,
     format_minutes_compact,
+    format_month_day,
     format_month_title,
     hrv_status_label,
     sleep_score_label,
     stress_label,
     weekday_char,
+    weight_unit,
+    weight_value,
 )
 from health.core.metrics import (
     MetricKind,
@@ -100,19 +105,22 @@ from health.ui.widgets import (
 
 MONTH_EPOCH = YearMonth(1900, 1)
 
-#: 指标卡固定顺序（5×2）。
-KPI_ORDER: tuple[MetricKind, ...] = (
-    MetricKind.STEPS,
-    MetricKind.BODY_BATTERY,
-    MetricKind.SLEEP,
-    MetricKind.RESTING_HEART_RATE,
-    MetricKind.HRV,
-    MetricKind.STRESS,
-    MetricKind.RESPIRATION,
-    MetricKind.HYDRATION,
-    MetricKind.INTENSITY,
-    MetricKind.SPO2,
-)
+#: 指标卡默认顺序（实际顺序 / 显隐由本机偏好配置控制）。
+KPI_ORDER: tuple[MetricKind, ...] = DEFAULT_CARD_ORDER
+
+
+def kpi_columns(card_count: int) -> int:
+    """根据可见卡片数选择列数（最多 5 列；避免 11 张时最后一行只剩 1 张）。"""
+    count = max(1, card_count)
+    if count <= KPI_COLUMNS:
+        return count
+    rows_five = math.ceil(count / KPI_COLUMNS)
+    rows_four = math.ceil(count / 4)
+    empty_five = rows_five * KPI_COLUMNS - count
+    empty_four = rows_four * 4 - count
+    if empty_four < empty_five:
+        return 4
+    return KPI_COLUMNS
 
 
 def _chevron(size: int = 13) -> IconLabel:
@@ -424,8 +432,15 @@ class WorkspacePage(FixedPage):
                 self._pending_activity_request = None
         else:
             main_layout.addWidget(self._day_header(selected_date, today))
-            main_layout.addLayout(self._kpi_grid(snapshot, selected_date))
-            selected_kind = state.open_metric or MetricKind.STEPS
+            visible_kinds = state.card_layout.visible_kinds
+            if not visible_kinds:
+                visible_kinds = (MetricKind.STEPS,)
+            main_layout.addLayout(
+                self._kpi_grid(snapshot, selected_date, visible_kinds, state.open_metric)
+            )
+            selected_kind = (
+                state.open_metric if state.open_metric in visible_kinds else visible_kinds[0]
+            )
             panel = build_metric_panel(
                 self.controller, snapshot, selected_date, selected_kind, self._pick_date
             )
@@ -488,20 +503,26 @@ class WorkspacePage(FixedPage):
         row.addWidget(today_button, 0, Qt.AlignmentFlag.AlignVCenter)
         return holder
 
-    def _kpi_grid(self, snapshot: HealthSnapshot, selected_date: date) -> QGridLayout:
+    def _kpi_grid(
+        self,
+        snapshot: HealthSnapshot,
+        selected_date: date,
+        kinds: tuple[MetricKind, ...],
+        open_metric: MetricKind | None,
+    ) -> QGridLayout:
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(GUTTER)
         grid.setVerticalSpacing(GUTTER)
-        for column in range(KPI_COLUMNS):
+        columns = kpi_columns(len(kinds))
+        for column in range(columns):
             grid.setColumnStretch(column, 1)
-        state = self.controller.state
-        selected_kind = state.open_metric or MetricKind.STEPS
-        for index, kind in enumerate(KPI_ORDER):
+        selected_kind = open_metric if open_metric in kinds else kinds[0]
+        for index, kind in enumerate(kinds):
             grid.addWidget(
                 self._kpi_card(snapshot, selected_date, kind, kind == selected_kind),
-                index // KPI_COLUMNS,
-                index % KPI_COLUMNS,
+                index // columns,
+                index % columns,
             )
         return grid
 
@@ -512,8 +533,21 @@ class WorkspacePage(FixedPage):
         sleep: SleepRecord | None,
         hrv: HrvRecord | None,
         spo2_series=None,
+        *,
+        weight_record=None,
+        imperial: bool = False,
     ) -> tuple[str, str | None, str, str | None]:
         """返回（数值文本, 单位, 说明, 状态词）。"""
+        if kind == MetricKind.WEIGHT:
+            if weight_record is None:
+                return ("—", None, "暂无体重记录", None)
+            converted = weight_value(weight_record.weight_kg, imperial)
+            return (
+                format_decimal(converted, 1) if converted is not None else "—",
+                weight_unit(imperial),
+                f"最近 {format_month_day(weight_record.date)}",
+                None,
+            )
         if kind == MetricKind.STEPS:
             steps = daily.steps if daily else None
             goal = daily.step_goal if daily else None
@@ -655,7 +689,28 @@ class WorkspacePage(FixedPage):
         sleep = snapshot.sleep_on(selected_date)
         hrv = snapshot.hrv_on(selected_date)
         spo2_series = snapshot.spo2_series_on(selected_date) if kind == MetricKind.SPO2 else None
-        value, unit, caption, status = self._kpi_content(kind, daily, sleep, hrv, spo2_series)
+        imperial = snapshot.profile.uses_imperial if snapshot.profile is not None else False
+        weight_record = snapshot.latest_weight(selected_date) if kind == MetricKind.WEIGHT else None
+        if kind == MetricKind.WEIGHT:
+            value, unit, caption, status = self._kpi_content(
+                kind,
+                daily,
+                sleep,
+                hrv,
+                spo2_series,
+                weight_record=weight_record,
+                imperial=imperial,
+            )
+            if weight_record is not None:
+                caption = (
+                    "今日体重"
+                    if weight_record.date == selected_date
+                    else f"最近 {format_month_day(weight_record.date)}"
+                )
+        else:
+            value, unit, caption, status = self._kpi_content(
+                kind, daily, sleep, hrv, spo2_series, imperial=imperial
+            )
         title = metric_title(kind)
         card = Card(
             padding=0,
@@ -712,6 +767,10 @@ class WorkspacePage(FixedPage):
 
         series = metric_series(snapshot, selected_date, kind, days=7)
         spark_values = [point.value for point in series]
+        if kind == MetricKind.WEIGHT and imperial:
+            spark_values = [
+                weight_value(value, True) if value is not None else None for value in spark_values
+            ]
         if (
             kind == MetricKind.SPO2
             and spark_values

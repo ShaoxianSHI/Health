@@ -142,6 +142,7 @@ def test_data_endpoints_paths_headers_and_parsers() -> None:
         (200, fixture("activity_detail.json").encode()),
         (200, fixture("heart_rate_zones.json").encode()),
         (200, fixture("body_battery.json").encode()),
+        (200, fixture("weights.json").encode()),
         (200, build_fit()),
     ]
     recorder = Recorder(responses)
@@ -164,6 +165,10 @@ def test_data_endpoints_paths_headers_and_parsers() -> None:
         api.fetch_body_battery_reports(token, date(2026, 12, 14), date(2026, 12, 14))[0].charged
         == 53
     )
+    weights = api.fetch_weights(token, date(2026, 12, 1), date(2026, 12, 14))
+    assert len(weights) == 3
+    assert weights[-1].date == date(2026, 12, 14)
+    assert weights[-1].weight_kg == pytest.approx(69.5)
     activity_file = api.fetch_activity_file(token, 900002)
     assert len(activity_file.route_points) == 2
     assert activity_file.samples == ()
@@ -188,7 +193,8 @@ def test_data_endpoints_paths_headers_and_parsers() -> None:
     assert urls[10].endswith(
         "/wellness-service/wellness/bodyBattery/reports/daily?startDate=2026-12-14&endDate=2026-12-14"
     )
-    assert urls[11].endswith("/download-service/files/activity/900002")
+    assert urls[11].endswith("/weight-service/weight/range/2026-12-01/2026-12-14?includeAll=true")
+    assert urls[12].endswith("/download-service/files/activity/900002")
     for call in recorder.calls[:-1]:
         assert call[0] == "GET"
         assert call[2]["Authorization"] == "Bearer tok"

@@ -265,6 +265,33 @@ def test_activity_detail_patch_enriches_existing_record() -> None:
     assert enriched.hr_zone_seconds == existing.hr_zone_seconds
 
 
+def test_weights_parse_body_composition_and_order_entries() -> None:
+    weights = gp.parse_weights(fixture("weights.json"))
+    assert [item.date for item in weights] == [
+        date(2026, 12, 12),
+        date(2026, 12, 14),
+        date(2026, 12, 14),
+    ]
+    assert [item.weight_kg for item in weights] == [
+        pytest.approx(70.0),
+        pytest.approx(69.8),
+        pytest.approx(69.5),
+    ]
+    latest = weights[-1]
+    assert latest.bmi == pytest.approx(22.4)
+    assert latest.body_fat_percent == pytest.approx(18.2)
+    assert latest.body_water_percent == pytest.approx(55.1)
+    assert latest.bone_mass_grams == pytest.approx(3120.0)
+    assert latest.muscle_mass_grams == pytest.approx(52400.0)
+    assert latest.visceral_fat == pytest.approx(4.0)
+    assert latest.metabolic_age == pytest.approx(26.0)
+    assert latest.weight_delta_grams == pytest.approx(-500.0)
+    assert gp.parse_weights("{}") == []
+    assert gp.parse_weights(
+        '{"dailyWeightSummaries":[{"latestWeight":{"calendarDate":"2026-12-14","weight":64000}}]}'
+    )[0].weight_kg == pytest.approx(64.0)
+
+
 def test_heart_rate_zones_parse_floors_and_reference_values() -> None:
     zones = gp.parse_heart_rate_zones(fixture("heart_rate_zones.json"))
     assert len(zones) == 1
@@ -363,6 +390,7 @@ def test_snapshot_round_trip_keeps_all_fields_and_ranges() -> None:
         "routePoints",
         "samples",
         "fileLoaded",
+        "weights",
     ):
         assert marker in encoded
     assert decoded is not None

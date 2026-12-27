@@ -31,6 +31,7 @@ from health.core.model import (
     SpO2Sample,
     SpO2Series,
     UserProfile,
+    WeightRecord,
 )
 
 _DAY_NAMES = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"}
@@ -508,6 +509,62 @@ def parse_activity_detail(raw: str) -> ActivityDetailPatch:
     )
 
 
+def parse_weights(raw: str) -> list[WeightRecord]:
+    """解析体重 / 身体成分范围响应（``dailyWeightSummaries[].allWeightMetrics``，单位克）。"""
+    root = _obj(_loads(raw))
+    if root is None:
+        return []
+    summaries = root.get("dailyWeightSummaries")
+    if not isinstance(summaries, list):
+        return []
+    items: list[WeightRecord] = []
+    seen: set[tuple[date, int]] = set()
+    for entry in summaries:
+        summary = _obj(entry)
+        if summary is None:
+            continue
+        metrics = summary.get("allWeightMetrics")
+        if not isinstance(metrics, list):
+            latest = _obj(summary.get("latestWeight"))
+            metrics = [latest] if latest is not None else []
+        for raw_metric in metrics:
+            metric = _obj(raw_metric)
+            if metric is None:
+                continue
+            weight = _dbl(metric, "weight")
+            if weight is None or weight <= 0.0:
+                continue
+            timestamp = _long(metric, "date") or _long(metric, "timestampGMT") or 0
+            day = _parse_date_or_none(_str(metric, "calendarDate"))
+            if day is None:
+                gmt = _long(metric, "timestampGMT") or timestamp
+                if gmt > 0:
+                    day = datetime.fromtimestamp(gmt / 1000.0, tz=UTC).date()
+            if day is None:
+                continue
+            key = (day, timestamp)
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append(
+                WeightRecord(
+                    timestamp_millis=timestamp,
+                    date=day,
+                    weight_grams=weight,
+                    bmi=_dbl(metric, "bmi"),
+                    body_fat_percent=_dbl(metric, "bodyFat"),
+                    body_water_percent=_dbl(metric, "bodyWater"),
+                    bone_mass_grams=_dbl(metric, "boneMass"),
+                    muscle_mass_grams=_dbl(metric, "muscleMass"),
+                    visceral_fat=_dbl(metric, "visceralFat"),
+                    metabolic_age=_dbl(metric, "metabolicAge"),
+                    weight_delta_grams=_dbl(metric, "weightDelta"),
+                )
+            )
+    items.sort(key=lambda item: item.timestamp_millis)
+    return items
+
+
 def parse_heart_rate_zones(raw: str) -> list[HeartRateZoneConfig]:
     array = _top_level_array(raw, "heartRateZones")
     items: list[HeartRateZoneConfig] = []
@@ -726,4 +783,5 @@ __all__ = [
     "parse_profile",
     "parse_sleep",
     "parse_spo2_series",
+    "parse_weights",
 ]

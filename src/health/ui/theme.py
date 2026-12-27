@@ -28,6 +28,7 @@ INTENSITY = QColor("#F5A300")
 HRV = QColor("#30B0C7")
 CALORIES = QColor("#FF9500")
 DISTANCE = QColor("#007AFF")
+WEIGHT = QColor("#00A3A3")
 NEUTRAL = QColor("#8E8E93")
 
 SLEEP_DEEP = QColor("#4F5BC4")
@@ -504,6 +505,7 @@ __all__ = [
     "STRESS",
     "TONES",
     "TYPE_SCALE",
+    "WEIGHT",
     "ZONE_COLORS",
     "Palette",
     "apply_theme",
@@ -530,4 +532,5 @@ METRIC_COLORS: Final[dict[_MetricKind, QColor]] = {
     _MetricKind.INTENSITY: INTENSITY,
     _MetricKind.SPO2: HEART,
     _MetricKind.HRV: HRV,
+    _MetricKind.WEIGHT: WEIGHT,
 }

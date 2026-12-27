@@ -42,6 +42,7 @@ def test_metric_metadata_covers_all_kinds() -> None:
                 "what",
                 "blood",
                 "timeline",
+                "monitor_weight",
                 "directions",
             )
         )

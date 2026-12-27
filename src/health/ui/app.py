@@ -17,6 +17,7 @@ from health.core import paths
 from health.core.constants import APP_NAME
 from health.core.data.cache import SnapshotCache
 from health.core.data.credentials import default_credential_store
+from health.core.data.preferences import PreferencesStore
 from health.core.data.repository import HealthRepository
 from health.core.garmin.api import GarminApi
 from health.core.logs import configure_logging
@@ -67,7 +68,10 @@ def run(argv: Sequence[str] | None = None, *, base_dir: Path | None = None) -> i
         app._health_theme_hooked = True
 
     repository = build_repository(base_dir)
-    controller = HealthController(repository)
+    controller = HealthController(
+        repository,
+        preferences=PreferencesStore(paths.preferences_file(base=base_dir)),
+    )
     from health.ui.main_window import MainWindow
 
     window = MainWindow(controller)
