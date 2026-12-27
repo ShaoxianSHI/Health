@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt
@@ -42,6 +43,7 @@ from health.ui.design import (
     GUTTER,
     MAIN_HEADER_HEIGHT,
 )
+from health.ui.pages.activity_charts import ActivityCurveSection, has_activity_charts
 from health.ui.pages.common import FactGrid
 from health.ui.theme import (
     BODY_BATTERY,
@@ -451,6 +453,44 @@ def _training_gauge(title: str, value: float | None, description: str, color: QC
     return holder
 
 
+def _training_gauges(activity: ActivityRecord) -> QWidget | None:
+    tint = activity_color(activity.type_key)
+    aerobic = activity.aerobic_training_effect
+    anaerobic = activity.anaerobic_training_effect
+    if aerobic is None and anaerobic is None:
+        return None
+    holder = QWidget()
+    gauges = hbox(16)
+    holder.setLayout(gauges)
+    if aerobic is not None:
+        description = (
+            training_effect_label(activity.training_effect_label)
+            if activity.training_effect_label is not None
+            else training_effect_scale_label(aerobic)
+        )
+    else:
+        description = "暂无数据"
+    gauges.addWidget(_training_gauge("有氧", aerobic, description, tint), 1)
+    gauges.addWidget(
+        _training_gauge(
+            "无氧",
+            anaerobic,
+            training_effect_scale_label(anaerobic) if anaerobic is not None else "暂无数据",
+            HEART,
+        ),
+        1,
+    )
+    return holder
+
+
+def _flatten_groups(groups: list[MetricGroup]) -> list[tuple[str, str]]:
+    return [
+        (item.label, f"{item.value} {item.unit or ''}".strip())
+        for group in groups
+        for item in group.items
+    ]
+
+
 def _training_block(
     activity: ActivityRecord,
     groups: list[MetricGroup],
@@ -590,16 +630,33 @@ def _dense_panel(
     has_training_effect: bool,
     show_zones: bool,
     zone_config: HeartRateZoneConfig | None,
+    *,
+    axis_mode: str = "time",
+    on_axis_change: Callable[[str], None] | None = None,
 ) -> Card:
     panel = Card(padding=0, margins=(0, 0, 0, 0), spacing=0, horizontal=True)
     panel.setProperty("designRole", "activityPanel")
+    has_charts = has_activity_charts(activity)
 
     left_widget = QWidget()
     left_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
     left_col = vbox(0, (24, 16, 24, 16))
     left_widget.setLayout(left_col)
     left_col.addWidget(_overview_block(controller, activity, imperial))
-    if data_groups:
+    if has_charts:
+        left_col.addSpacing(14)
+        left_col.addWidget(_hdivider())
+        left_col.addSpacing(12)
+        left_col.addWidget(
+            ActivityCurveSection(
+                activity,
+                imperial,
+                axis_mode=axis_mode,
+                on_axis_change=on_axis_change,
+            ),
+            1,
+        )
+    elif data_groups:
         left_col.addSpacing(14)
         left_col.addWidget(_hdivider())
         left_col.addSpacing(12)
@@ -621,19 +678,49 @@ def _dense_panel(
     right_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
     right_col = vbox(0, (24, 16, 24, 16))
     right_widget.setLayout(right_col)
-    if has_training_effect or training_groups:
-        training = _training_block(
-            activity, training_groups, has_training_effect, fill=not show_zones
-        )
-        right_col.addWidget(training, 0 if show_zones else 1)
-    if show_zones:
+    if has_charts:
+        data_items = _flatten_groups(data_groups)
+        training_items = _flatten_groups(training_groups)
+        if data_items:
+            right_col.addWidget(_heading("运动数据"))
+            right_col.addSpacing(8)
+            right_col.addWidget(FactGrid(data_items, columns=3, value_size=15))
+        if has_training_effect or training_items:
+            if data_items:
+                right_col.addSpacing(12)
+                right_col.addWidget(_hdivider())
+                right_col.addSpacing(12)
+            right_col.addWidget(_heading("训练与感受"))
+            if has_training_effect:
+                gauges = _training_gauges(activity)
+                if gauges is not None:
+                    right_col.addSpacing(10)
+                    right_col.addWidget(gauges)
+            if training_items:
+                right_col.addSpacing(10)
+                right_col.addWidget(FactGrid(training_items, columns=3, value_size=15))
+        if show_zones:
+            if data_items or has_training_effect or training_items:
+                right_col.addSpacing(12)
+                right_col.addWidget(_hdivider())
+                right_col.addSpacing(12)
+            right_col.addWidget(_zones_block(activity, zone_config), 1)
+        else:
+            right_col.addStretch(1)
+    else:
         if has_training_effect or training_groups:
-            right_col.addSpacing(12)
-            right_col.addWidget(_hdivider())
-            right_col.addSpacing(12)
-        right_col.addWidget(_zones_block(activity, zone_config), 1)
-    if not has_training_effect and not training_groups and not show_zones:
-        right_col.addWidget(make_label("当日暂无心率和训练数据", "bodySmall", "variant"), 1)
+            training = _training_block(
+                activity, training_groups, has_training_effect, fill=not show_zones
+            )
+            right_col.addWidget(training, 0 if show_zones else 1)
+        if show_zones:
+            if has_training_effect or training_groups:
+                right_col.addSpacing(12)
+                right_col.addWidget(_hdivider())
+                right_col.addSpacing(12)
+            right_col.addWidget(_zones_block(activity, zone_config), 1)
+        if not has_training_effect and not training_groups and not show_zones:
+            right_col.addWidget(make_label("当日暂无心率和训练数据", "bodySmall", "variant"), 1)
     right_scroll = make_scroll_area()
     right_scroll.setProperty("designRole", "activityRightScroll")
     right_scroll.setWidget(right_widget)
@@ -742,7 +829,12 @@ def _cover_panel(activity: ActivityRecord, groups: list[MetricGroup], imperial: 
 
 
 def build_activity_panel(
-    controller: HealthController, snapshot: HealthSnapshot, activity_id: int
+    controller: HealthController,
+    snapshot: HealthSnapshot,
+    activity_id: int,
+    *,
+    axis_mode: str = "time",
+    on_axis_change: Callable[[str], None] | None = None,
 ) -> Card:
     """主区运动详情面板：内容丰富 → 一个双栏通高面板；数据少 → 简洁封面。"""
     activity = snapshot.activity(activity_id)
@@ -767,6 +859,7 @@ def build_activity_panel(
         not show_zones
         and not has_training_effect
         and not activity.route_points
+        and not has_activity_charts(activity)
         and total_items <= 4
     )
     if sparse:
@@ -781,6 +874,8 @@ def build_activity_panel(
         has_training_effect,
         show_zones,
         zone_config,
+        axis_mode=axis_mode,
+        on_axis_change=on_axis_change,
     )
 
 

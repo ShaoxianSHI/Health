@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from health.core.garmin import parser as gp
+from health.core.garmin.fit_track import ActivityFileData
 from health.core.model import (
+    ActivitySample,
     BodyBatterySummary,
     DailyHealth,
     DateRange,
@@ -40,21 +42,71 @@ def fixture_profile() -> UserProfile:
     return gp.parse_profile(fixture("profile.json"))
 
 
-def fixture_activities():  # type: ignore[no-untyped-def]
-    detail = gp.parse_activity_detail(fixture("activity_detail.json"))
+def fixture_activity_samples() -> tuple[ActivitySample, ...]:
+    """60 条确定性的骑行采样，覆盖 15:32 / 3.87 公里全程。"""
+    import math
+
+    samples: list[ActivitySample] = []
+    count = 60
+    for index in range(count):
+        fraction = index / (count - 1)
+        elapsed = fraction * 931.93
+        distance = fraction * 3866.1
+        heart_rate = (
+            118.0 + 18.0 * math.sin(math.pi * fraction) + 4.0 * math.sin(4.0 * math.pi * fraction)
+        )
+        speed = (
+            4.15
+            + 0.9 * math.sin(2.0 * math.pi * fraction + 0.4)
+            + 0.35 * math.sin(6.0 * math.pi * fraction)
+        )
+        altitude = (
+            30.0
+            + 8.0 * math.sin(2.0 * math.pi * fraction - 0.5)
+            + 3.0 * math.sin(5.0 * math.pi * fraction)
+        )
+        samples.append(
+            ActivitySample(
+                elapsed_seconds=elapsed,
+                distance_meters=distance,
+                heart_rate=heart_rate,
+                speed_mps=speed,
+                altitude_meters=altitude,
+            )
+        )
+    return tuple(samples)
+
+
+def fixture_activity_file() -> ActivityFileData:
     route = (
         GeoPoint(22.5431, 114.0579),
         GeoPoint(22.5445, 114.0590),
         GeoPoint(22.5460, 114.0575),
         GeoPoint(22.5485, 114.0600),
     )
+    return ActivityFileData(route_points=route, samples=fixture_activity_samples())
+
+
+def fixture_activities():  # type: ignore[no-untyped-def]
+    detail = gp.parse_activity_detail(fixture("activity_detail.json"))
+    route = fixture_activity_file().route_points
+    samples = fixture_activity_samples()
     activities = []
     for activity in gp.parse_activities(fixture("activities.json")):
         if activity.id == 900002:
             activity = activity.with_detail(detail)
             from dataclasses import replace
 
-            activity = replace(activity, route_points=route)
+            activity = replace(
+                activity,
+                route_points=route,
+                samples=samples,
+                file_loaded=True,
+            )
+        elif activity.id in (900001, 900003):
+            from dataclasses import replace
+
+            activity = replace(activity, file_loaded=True)
         activities.append(activity)
     return activities
 
@@ -172,7 +224,8 @@ class FakeRepository:
         self.loaded_hrv: list[date] = []
         self.loaded_bb: list[date] = []
         self.loaded_detail: list[int] = []
-        self.loaded_track: list[int] = []
+        self.loaded_file: list[int] = []
+        self.file_by_activity: dict[int, ActivityFileData] = {}
         self.sync_error: BaseException | None = None
         self._pending_detail: dict[int, Any] = {}
         self._pending_track: dict[int, Any] = {}
@@ -236,9 +289,27 @@ class FakeRepository:
         self.loaded_detail.append(activity_id)
         return snapshot
 
-    def load_activity_track(self, snapshot: HealthSnapshot, activity_id: int) -> HealthSnapshot:
-        self.loaded_track.append(activity_id)
-        return snapshot
+    def load_activity_file(self, snapshot: HealthSnapshot, activity_id: int) -> HealthSnapshot:
+        self.loaded_file.append(activity_id)
+        data = self.file_by_activity.get(activity_id)
+        if data is None:
+            return snapshot
+        from dataclasses import replace
+
+        return replace(
+            snapshot,
+            activities=tuple(
+                replace(
+                    item,
+                    route_points=data.route_points,
+                    samples=data.samples,
+                    file_loaded=True,
+                )
+                if item.id == activity_id
+                else item
+                for item in snapshot.activities
+            ),
+        )
 
     def disconnect(self) -> None:
         self.disconnect_calls += 1
@@ -254,6 +325,8 @@ __all__ = [
     "InlineExecutor",
     "fixture",
     "fixture_activities",
+    "fixture_activity_file",
+    "fixture_activity_samples",
     "fixture_profile",
     "make_snapshot",
 ]

@@ -164,7 +164,9 @@ def test_data_endpoints_paths_headers_and_parsers() -> None:
         api.fetch_body_battery_reports(token, date(2026, 12, 14), date(2026, 12, 14))[0].charged
         == 53
     )
-    assert len(api.fetch_activity_track(token, 900002)) == 2
+    activity_file = api.fetch_activity_file(token, 900002)
+    assert len(activity_file.route_points) == 2
+    assert activity_file.samples == ()
 
     urls = [call[1] for call in recorder.calls]
     assert urls[0].endswith("/userprofile-service/userprofile/settings")
@@ -201,5 +203,5 @@ def test_jwt_expiry_helper_is_defensive() -> None:
 
 
 def test_fit_track_parse_helper_round_trip() -> None:
-    points = parse_activity_file(build_fit())
+    points = parse_activity_file(build_fit()).route_points
     assert points[0].latitude > 22.0

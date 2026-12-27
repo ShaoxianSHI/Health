@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 from PySide6.QtCore import QPoint, Qt
@@ -12,16 +13,22 @@ from PySide6.QtWidgets import QDialog, QLabel, QScrollArea
 from health.controller import INVALID_KEY_MESSAGE, Stage
 from health.core.garmin.api import ErrorKind, GarminApiError
 from health.core.metrics import MetricKind, metric_title
-from health.ui.charts import TrendBarChart
+from health.ui.charts import ActivityCurveChart, TrendBarChart
 from health.ui.main_window import MainWindow
+from health.ui.pages.activity_charts import ActivityCurveSection
 from health.ui.pages.base import ScrollPage
 from health.ui.pages.onboarding import OnboardingPage
 from health.ui.pages.settings import SettingsDialog
 from health.ui.pages.status import FatalErrorPage, LoadingPage
 from health.ui.pages.workspace import KPI_ORDER, DayCell, WorkspacePage
 from health.ui.theme import current_palette
-from health.ui.widgets import Button, Card, IconButton, ListRow, Pill
-from tests.helpers import FakeRepository, make_snapshot
+from health.ui.widgets import Button, Card, ChipButton, IconButton, ListRow, Pill
+from tests.helpers import (
+    FakeRepository,
+    fixture_activity_file,
+    fixture_activity_samples,
+    make_snapshot,
+)
 
 
 def _texts(widget) -> list[str]:  # type: ignore[no-untyped-def]
@@ -51,6 +58,14 @@ def _icon_button(widget, tooltip: str) -> IconButton:  # type: ignore[no-untyped
         if button.toolTip() == tooltip and button.isVisible()
     ]
     assert matches, f"找不到 tooltip 为 {tooltip!r} 的图标按钮"
+    return matches[0]
+
+
+def _chip(widget, text: str) -> ChipButton:  # type: ignore[no-untyped-def]
+    matches = [
+        chip for chip in widget.findChildren(ChipButton) if chip.isVisible() and chip.text() == text
+    ]
+    assert matches, f"找不到文字为 {text!r} 的胶囊按钮"
     return matches[0]
 
 
@@ -621,7 +636,7 @@ def test_activity_sparse_cover_and_on_demand_detail_fetch(make_window, settle) -
     settle()
     assert controller.state.open_activity_id == 900003
     assert repo.loaded_detail == [900003]
-    assert repo.loaded_track == []  # 该记录没有轨迹坐标，不请求 FIT 轨迹
+    assert repo.loaded_file == []  # 夹具里该记录已标记文件加载完成且没有采样
     page = window._page
     panel = _card(page, "activityCover")
     for expected in ("用时", "30:00", "平均心率", "102", "bpm", "热量", "180", "千卡"):
@@ -629,6 +644,121 @@ def test_activity_sparse_cover_and_on_demand_detail_fetch(make_window, settle) -
     assert not _has_text(panel, "心率区间")
     assert not _has_text(panel, "公里")
     assert [sa for sa in page.findChildren(QScrollArea) if sa.isVisible()] == []
+
+
+def test_activity_detail_shows_curves_and_switches_time_distance_axis(make_window, settle) -> None:
+    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
+    _click(_row(window._page, "骑行 20:07"))
+    settle()
+    settle()
+    page = window._page
+    panel = _card(page, "activityPanel")
+    assert _has_text(panel, "运动曲线")
+    assert _has_text(panel, "心率")
+    assert _has_text(panel, "平均 122 · 最高 141 bpm")
+    assert _has_text(panel, "速度")
+    assert _has_text(panel, "平均 14.9 · 最高 19.5 km/h")
+    assert _has_text(panel, "海拔")
+    assert _has_text(panel, "范围 21–38 米")
+    charts = [chart for chart in panel.findChildren(ActivityCurveChart) if chart.isVisible()]
+    assert len(charts) == 3
+    section = next(
+        widget for widget in panel.findChildren(ActivityCurveSection) if widget.isVisible()
+    )
+    assert section.axis_mode == "time"
+    assert section.distance_available is True
+    assert all(block.axis_mode == "time" for block in section.blocks)
+    # 时间横轴：0:00 / 7:46 / 15:32（每张图三个刻度）
+    assert _has_text(panel, "00:00")
+    assert _has_text(panel, "07:46")
+    assert _has_text(panel, "15:32")
+    assert all(abs(chart.x_max - 931.93) < 0.01 for chart in charts)
+
+    # 悬停心率曲线：概要切换为该采样点读数（时间 · bpm）
+    heart_chart = section.blocks[0].chart
+    QTest.mouseMove(
+        heart_chart,
+        QPoint(heart_chart.width() // 2, heart_chart.height() // 2),
+    )
+    settle()
+    assert any("·" in text and "bpm" in text for text in _texts(panel)), _texts(panel)
+
+    _click(_chip(panel, "距离"))
+    settle()
+    assert section.axis_mode == "distance"
+    assert all(block.axis_mode == "distance" for block in section.blocks)
+    assert all(abs(chart.x_max - 3866.1) < 0.1 for chart in charts)
+    assert _has_text(panel, "0.00 公里")
+    assert _has_text(panel, "1.93 公里")
+    assert _has_text(panel, "3.87 公里")
+    # 点击曲线区只切换横轴，不退出运动详情
+    assert controller.state.open_activity_id == 900002
+    assert _card(page, "activityPanel") is not None
+
+    _click(_chip(panel, "时间"))
+    settle()
+    assert section.axis_mode == "time"
+    assert all(abs(chart.x_max - 931.93) < 0.01 for chart in charts)
+
+
+def test_activity_curves_without_distance_only_offer_time_axis(make_window, settle) -> None:
+    base = make_snapshot()
+    samples = tuple(replace(sample, distance_meters=None) for sample in fixture_activity_samples())
+    snapshot = replace(
+        base,
+        activities=tuple(
+            replace(item, samples=samples) if item.id == 900002 else item
+            for item in base.activities
+        ),
+    )
+    window, _controller, _repo = make_window(FakeRepository(snapshot))
+    _click(_row(window._page, "骑行 20:07"))
+    settle()
+    settle()
+    panel = _card(window._page, "activityPanel")
+    section = next(
+        widget for widget in panel.findChildren(ActivityCurveSection) if widget.isVisible()
+    )
+    assert section.axis_mode == "time"
+    assert section.distance_available is False
+    assert section.blocks and all(block.axis_mode == "time" for block in section.blocks)
+    chips = [
+        chip
+        for chip in panel.findChildren(ChipButton)
+        if chip.isVisible() and chip.property("designRole") == "activityAxisButton"
+    ]
+    assert chips == []
+    assert _has_text(panel, "00:00")
+    assert _has_text(panel, "15:32")
+
+
+def test_activity_detail_fetches_fit_file_for_curves_on_demand(make_window, settle) -> None:
+    base = make_snapshot()
+    snapshot = replace(
+        base,
+        activities=tuple(
+            replace(item, route_points=(), samples=(), file_loaded=False)
+            if item.id == 900002
+            else item
+            for item in base.activities
+        ),
+    )
+    repo = FakeRepository(snapshot)
+    repo.file_by_activity[900002] = fixture_activity_file()
+    window, controller, _repo = make_window(repo)
+    _click(_row(window._page, "骑行 20:07"))
+    settle()
+    settle()
+    assert repo.loaded_file == [900002]
+    ride = controller.state.snapshot.activity(900002)
+    assert ride is not None and ride.file_loaded is True
+    assert len(ride.samples) == 60
+    assert len(ride.route_points) == 4
+    panel = _card(window._page, "activityPanel")
+    assert (
+        len([chart for chart in panel.findChildren(ActivityCurveChart) if chart.isVisible()]) == 3
+    )
+    assert _has_text(panel, "运动曲线")
 
 
 # ---------------------------------------------------------------------------

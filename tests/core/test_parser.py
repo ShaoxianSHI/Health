@@ -16,7 +16,7 @@ from health.core.model import (
     HealthSnapshot,
     UserProfile,
 )
-from tests.helpers import FIXED_TODAY, fixture
+from tests.helpers import FIXED_TODAY, fixture, fixture_activity_samples
 
 
 def test_profile_parses_timezone_and_week_start() -> None:
@@ -326,8 +326,9 @@ def test_snapshot_round_trip_keeps_all_fields_and_ranges() -> None:
         GeoPoint(latitude=22.5431, longitude=114.0579),
         GeoPoint(latitude=22.5435, longitude=114.0585),
     )
+    samples = fixture_activity_samples()
     activities = tuple(
-        replace(item, route_points=track)
+        replace(item, route_points=track, samples=samples, file_loaded=True)
         if item.id == 900002
         else item.with_detail(detail)
         if item.id == 900001
@@ -360,6 +361,8 @@ def test_snapshot_round_trip_keeps_all_fields_and_ranges() -> None:
         "directWorkoutRpe",
         "scoreDurationQualifier",
         "routePoints",
+        "samples",
+        "fileLoaded",
     ):
         assert marker in encoded
     assert decoded is not None

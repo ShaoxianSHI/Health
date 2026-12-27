@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from health.core.metrics import StatItem, TrendPoint
 from health.core.model import GeoPoint
 from health.ui.charts import (
+    ActivityCurveChart,
     CurveChart,
     CurveChartCard,
     RoutePreview,
@@ -224,6 +225,35 @@ def test_trend_bar_chart_tallest_bar_top_is_not_clipped(qt_app) -> None:
     for y in (0, 1):
         top = image.pixelColor(x, y)
         assert (top.red(), top.green(), top.blue()) != (STEPS.red(), STEPS.green(), STEPS.blue())
+    chart.close()
+
+
+def test_activity_curve_chart_hover_and_empty_states(qt_app) -> None:
+    apply_theme(qt_app, "light")
+    chart = ActivityCurveChart([(0.0, 100.0), (10.0, 130.0), (20.0, 110.0)], 0.0, 20.0, HEART)
+    chart.resize(420, 120)
+    chart.show()
+    QTest.qWait(10)
+    assert chart.accessibleName() == "运动曲线"
+    assert not chart.grab().isNull()
+    hovered: list[int] = []
+    chart.hovered.connect(hovered.append)
+    QTest.mouseMove(chart, QPoint(chart.width() // 2, chart.height() // 2))
+    QTest.qWait(10)
+    assert chart.active_index() == 1
+    assert hovered[-1] == 1
+    assert not chart.grab().isNull()
+    QTest.mouseMove(chart, QPoint(3, 20))
+    assert chart.active_index() == 0
+    chart.leaveEvent(QEvent(QEvent.Type.Leave))  # type: ignore[arg-type]
+    assert chart.active_index() == -1
+    assert hovered[-1] == -1
+
+    chart.set_series([(0.0, 100.0)], 0.0, 1.0)
+    assert not chart.grab().isNull()
+    chart.set_series([], 0.0, 1.0)
+    assert chart.active_index() == -1
+    assert not chart.grab().isNull()
     chart.close()
 
 

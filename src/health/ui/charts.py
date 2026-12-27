@@ -352,6 +352,168 @@ class CurveChart(QWidget):
             painter.end()
 
 
+class ActivityCurveChart(QWidget):
+    """运动采样曲线（心率 / 速度 / 海拔）：面积渐变 + 细网格，悬停查看最近采样点。"""
+
+    hovered = Signal(int)
+
+    def __init__(
+        self,
+        points: Sequence[tuple[float, float]] = (),
+        x_min: float = 0.0,
+        x_max: float = 1.0,
+        color: QColor | None = None,
+        *,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.points: list[tuple[float, float]] = sorted(points, key=lambda item: item[0])
+        self.x_min = float(x_min)
+        self.x_max = max(float(x_max), self.x_min + 1e-9)
+        self.color = QColor(color) if color is not None else current_palette().primary
+        self._active_index = -1
+        self.setMinimumHeight(72)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMouseTracking(True)
+        self.setAccessibleName("运动曲线")
+
+    def set_series(
+        self,
+        points: Sequence[tuple[float, float]],
+        x_min: float,
+        x_max: float,
+    ) -> None:
+        self.points = sorted(points, key=lambda item: item[0])
+        self.x_min = float(x_min)
+        self.x_max = max(float(x_max), self.x_min + 1e-9)
+        self._active_index = -1
+        self.update()
+
+    def active_index(self) -> int:
+        return self._active_index
+
+    def _nearest_index(self, x: float) -> int:
+        if not self.points or self.width() <= 0:
+            return -1
+        clamped = max(0.0, min(float(self.width()), x))
+        target = self.x_min + clamped / float(self.width()) * (self.x_max - self.x_min)
+        return min(
+            range(len(self.points)),
+            key=lambda index: abs(self.points[index][0] - target),
+        )
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        index = self._nearest_index(event.position().x())
+        if index != self._active_index:
+            self._active_index = index
+            self.update()
+            self.hovered.emit(index)
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:  # type: ignore[no-untyped-def]  # noqa: N802
+        if self._active_index != -1:
+            self._active_index = -1
+            self.update()
+            self.hovered.emit(-1)
+        super().leaveEvent(event)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        palette = current_palette()
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            width = float(self.width())
+            height = float(self.height())
+            if width <= 2.0 or height <= 2.0 or not self.points:
+                return
+            plot_left = 1.5
+            plot_right = width - 1.5
+            plot_top = 4.0
+            plot_bottom = height - 2.0
+            plot_width = max(plot_right - plot_left, 1.0)
+            plot_height = max(plot_bottom - plot_top, 1.0)
+            values = [value for _, value in self.points]
+            raw_min = min(values)
+            raw_max = max(values)
+            spread = max(raw_max - raw_min, 1.0)
+            min_value = raw_min - spread * 0.12
+            max_value = raw_max + spread * 0.12
+            span = max(max_value - min_value, 1.0)
+
+            grid_pen = QPen(palette.outline_variant)
+            grid_pen.setWidthF(1.0)
+            painter.setPen(grid_pen)
+            for fraction in (0.25, 0.5, 0.75):
+                y = plot_top + plot_height * fraction
+                painter.drawLine(QPointF(plot_left, y), QPointF(plot_right, y))
+            faint = QColor(palette.outline_variant)
+            faint.setAlphaF(0.5)
+            painter.setPen(QPen(faint, 1.0))
+            for fraction in (0.25, 0.5, 0.75):
+                x = plot_left + plot_width * fraction
+                painter.drawLine(QPointF(x, plot_top), QPointF(x, plot_bottom))
+
+            x_span = max(self.x_max - self.x_min, 1e-9)
+            mapped: list[QPointF] = []
+            for x_value, y_value in self.points:
+                x_fraction = max(0.0, min(1.0, (x_value - self.x_min) / x_span))
+                y_fraction = max(0.0, min(1.0, (y_value - min_value) / span))
+                mapped.append(
+                    QPointF(
+                        plot_left + plot_width * x_fraction,
+                        plot_top + plot_height * (1.0 - y_fraction),
+                    )
+                )
+
+            if len(mapped) >= 2:
+                line = QPainterPath()
+                line.moveTo(mapped[0])
+                for point in mapped[1:]:
+                    line.lineTo(point)
+                area = QPainterPath(line)
+                area.lineTo(mapped[-1].x(), plot_bottom)
+                area.lineTo(mapped[0].x(), plot_bottom)
+                area.closeSubpath()
+                gradient = QLinearGradient(0, plot_top, 0, plot_bottom)
+                top = QColor(self.color)
+                top.setAlphaF(0.20)
+                bottom = QColor(self.color)
+                bottom.setAlphaF(0.0)
+                gradient.setColorAt(0.0, top)
+                gradient.setColorAt(1.0, bottom)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(gradient)
+                painter.drawPath(area)
+                pen = QPen(self.color)
+                pen.setWidthF(2.0)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawPath(line)
+            else:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(self.color)
+                painter.drawEllipse(mapped[0], 3.0, 3.0)
+
+            if 0 <= self._active_index < len(mapped):
+                active = mapped[self._active_index]
+                dash_pen = QPen(
+                    QColor(self.color.red(), self.color.green(), self.color.blue(), 166)
+                )
+                dash_pen.setWidthF(1.2)
+                dash_pen.setStyle(Qt.PenStyle.DashLine)
+                painter.setPen(dash_pen)
+                painter.drawLine(QPointF(active.x(), plot_top), QPointF(active.x(), plot_bottom))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(palette.surface)
+                painter.drawEllipse(active, 5.0, 5.0)
+                painter.setBrush(self.color)
+                painter.drawEllipse(active, 3.0, 3.0)
+        finally:
+            painter.end()
+
+
 class CurveChartCard(Card):
     """曲线卡片：标题 + 概要 / 悬停值 + 图表 + 首中尾时间标签；无采样时显示占位文字。"""
 
@@ -583,6 +745,7 @@ class RoutePreview(QWidget):
 
 
 __all__ = [
+    "ActivityCurveChart",
     "CurveChart",
     "CurveChartCard",
     "RoutePreview",

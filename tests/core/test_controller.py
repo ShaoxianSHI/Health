@@ -447,16 +447,23 @@ def test_on_demand_loaders_update_snapshot_and_deduplicate(tmp_path) -> None:
     assert controller.state.snapshot.body_battery_on(historical_hr) is not None
 
     ride = controller.state.snapshot.activity(900002)
-    assert ride is not None and ride.detail_loaded is False and ride.route_points == ()
+    assert (
+        ride is not None
+        and ride.detail_loaded is False
+        and ride.route_points == ()
+        and ride.file_loaded is False
+    )
     controller.ensure_activity_detail(900002)
     ride = controller.state.snapshot.activity(900002)
     assert ride.detail_loaded is True and ride.description == "晚间通勤"
-    controller.ensure_activity_track(900002)
+    controller.ensure_activity_file(900002)
     ride = controller.state.snapshot.activity(900002)
     assert len(ride.route_points) == 2
+    assert len(ride.samples) == 60
+    assert ride.file_loaded is True
     calls = len(stub.calls)
     controller.ensure_activity_detail(900002)
-    controller.ensure_activity_track(900002)
+    controller.ensure_activity_file(900002)
     assert len(stub.calls) == calls
 
 
@@ -466,15 +473,19 @@ def test_on_demand_loaders_are_ignored_outside_ready_stage(tmp_path) -> None:
     assert controller.state.stage == Stage.ONBOARDING
     controller.ensure_heart_rate_series(date(2026, 12, 10))
     controller.ensure_activity_detail(900002)
-    controller.ensure_activity_track(900002)
+    controller.ensure_activity_file(900002)
     controller.ensure_hrv_series(date(2026, 12, 10))
     controller.ensure_body_battery_report(date(2026, 12, 10))
     assert stub.calls == []
 
 
-def test_ensure_activity_track_skips_activities_without_start_coordinates(tmp_path) -> None:
+def test_ensure_activity_file_requests_even_without_start_coordinates(tmp_path) -> None:
     controller, _repo, stub, _credentials, _cache = connected_controller(tmp_path)
     before = len(stub.calls)
-    # 900003 力量训练没有起点坐标，不应触发轨迹下载。
-    controller.ensure_activity_track(900003)
-    assert len(stub.calls) == before
+    # 900003 力量训练没有起点坐标；FIT 里仍可能有心率 / 速度采样，也要按需下载。
+    controller.ensure_activity_file(900003)
+    assert len(stub.calls) > before
+    assert ("file", 900003) in stub.calls
+    ride = controller.state.snapshot.activity(900003)
+    assert ride is not None and ride.file_loaded is True
+    assert len(ride.samples) == 60

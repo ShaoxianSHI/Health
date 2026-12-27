@@ -237,6 +237,17 @@ class GeoPoint:
 
 
 @dataclass(frozen=True)
+class ActivitySample:
+    """FIT record 采样：用于运动详情的海拔 / 速度 / 心率曲线（按已用时间或距离作横轴）。"""
+
+    elapsed_seconds: float
+    distance_meters: float | None = None
+    heart_rate: float | None = None
+    speed_mps: float | None = None
+    altitude_meters: float | None = None
+
+
+@dataclass(frozen=True)
 class ActivityDetailPatch:
     description: str | None = None
     min_heart_rate: float | None = None
@@ -302,6 +313,8 @@ class ActivityRecord:
     is_favorite: bool = False
     is_pr: bool = False
     route_points: tuple[GeoPoint, ...] = ()
+    samples: tuple[ActivitySample, ...] = ()
+    file_loaded: bool = False
 
     @property
     def date(self) -> date:
@@ -341,6 +354,18 @@ class ActivityRecord:
             direct_workout_rpe=_pick(detail.direct_workout_rpe, self.direct_workout_rpe),
             lap_count=_pick(detail.lap_count, self.lap_count),
             detail_loaded=True,
+        )
+
+    def with_file_data(
+        self,
+        route_points: tuple[GeoPoint, ...],
+        samples: tuple[ActivitySample, ...],
+    ) -> ActivityRecord:
+        return replace(
+            self,
+            route_points=tuple(route_points),
+            samples=tuple(samples),
+            file_loaded=True,
         )
 
     @property
@@ -537,6 +562,7 @@ class HealthSnapshot:
 __all__ = [
     "ActivityDetailPatch",
     "ActivityRecord",
+    "ActivitySample",
     "BodyBatteryEvent",
     "BodyBatteryReport",
     "BodyBatterySample",

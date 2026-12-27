@@ -19,6 +19,7 @@ from health.core.data.repository import (
 )
 from health.core.garmin import parser as gp
 from health.core.garmin.api import AccessToken, ErrorKind, GarminApiError
+from health.core.garmin.fit_track import ActivityFileData
 from health.core.model import (
     ActivityRecord,
     BodyBatteryReport,
@@ -33,7 +34,13 @@ from health.core.model import (
     SpO2Sample,
     SpO2Series,
 )
-from tests.helpers import FIXED_NOW_MS, FIXED_TODAY, fixture, fixture_profile
+from tests.helpers import (
+    FIXED_NOW_MS,
+    FIXED_TODAY,
+    fixture,
+    fixture_activity_samples,
+    fixture_profile,
+)
 
 
 class StubApi:
@@ -61,7 +68,7 @@ class StubApi:
         self.heart_rate: HeartRateSeries | None = None
         self.spo2: SpO2Series | None = None
         self.hrv_series: HrvSeries | None = None
-        self.track: list[GeoPoint] | None = None
+        self.activity_file: ActivityFileData | None = None
         self.now = FIXED_NOW_MS
         self.token_ttl_ms = 24 * 3600 * 1000
 
@@ -164,12 +171,15 @@ class StubApi:
         self.calls.append(("detail", activity_id))
         return self.activity_detail
 
-    def fetch_activity_track(self, token: str, activity_id: int) -> list[GeoPoint]:
-        self._check("fetch_activity_track", token)
-        self.calls.append(("track", activity_id))
-        if self.track is not None:
-            return list(self.track)
-        return [GeoPoint(22.5431, 114.0579), GeoPoint(22.5435, 114.0585)]
+    def fetch_activity_file(self, token: str, activity_id: int) -> ActivityFileData:
+        self._check("fetch_activity_file", token)
+        self.calls.append(("file", activity_id))
+        if self.activity_file is not None:
+            return self.activity_file
+        return ActivityFileData(
+            route_points=(GeoPoint(22.5431, 114.0579), GeoPoint(22.5435, 114.0585)),
+            samples=fixture_activity_samples(),
+        )
 
 
 def make_repo(tmp_path, stub: StubApi | None = None):
@@ -415,7 +425,13 @@ def test_sync_merges_records_ranges_tracks_and_daily_series(tmp_path) -> None:
     repo, stub, _credentials, _cache = connected_repo(tmp_path)
     profile = stub.profile
     track = (GeoPoint(22.5, 114.0), GeoPoint(22.6, 114.1))
-    base_activity_in_range = replace(stub.activities[0], route_points=track)
+    samples = fixture_activity_samples()
+    base_activity_in_range = replace(
+        stub.activities[0],
+        route_points=track,
+        samples=samples,
+        file_loaded=True,
+    )
     base_out_activity = replace(
         stub.activities[1], id=77, start=stub.activities[1].start.replace(year=2026, month=9, day=1)
     )
@@ -462,6 +478,7 @@ def test_sync_merges_records_ranges_tracks_and_daily_series(tmp_path) -> None:
     assert 900002 in ids and 900001 in ids and 900003 in ids
     ride = merged.activity(900002)
     assert ride is not None and ride.route_points == track
+    assert ride.samples == samples and ride.file_loaded is True
     assert [item.start for item in merged.activities] == sorted(
         [item.start for item in merged.activities], reverse=True
     )
@@ -490,7 +507,9 @@ def test_sync_merges_records_ranges_tracks_and_daily_series(tmp_path) -> None:
     assert merged.heart_rate_zones[0].sport == "DEFAULT"
 
 
-def test_sync_does_not_fetch_tracks_and_load_track_supplies_them(tmp_path) -> None:
+def test_sync_does_not_fetch_files_and_load_file_supplies_track_and_samples(
+    tmp_path,
+) -> None:
     repo, stub, _credentials, _cache = connected_repo(tmp_path)
     base = HealthSnapshot(
         profile=stub.profile,
@@ -499,12 +518,15 @@ def test_sync_does_not_fetch_tracks_and_load_track_supplies_them(tmp_path) -> No
     )
     merged = repo.sync(base, FIXED_TODAY, FIXED_TODAY)
     ride = merged.activity(900002)
-    assert ride is not None and ride.route_points == ()
-    # 同步列表不下载 FIT；轨迹只在打开运动详情时按需补拉。
-    assert not [call for call in stub.calls if call[0] == "track"]
-    loaded = repo.load_activity_track(merged, 900002)
+    assert ride is not None and ride.route_points == () and ride.samples == ()
+    assert ride.file_loaded is False
+    # 同步列表不下载 FIT；轨迹与曲线采样只在打开运动详情时按需补拉。
+    assert not [call for call in stub.calls if call[0] == "file"]
+    loaded = repo.load_activity_file(merged, 900002)
     loaded_ride = loaded.activity(900002)
     assert loaded_ride is not None and len(loaded_ride.route_points) == 2
+    assert len(loaded_ride.samples) == 60
+    assert loaded_ride.file_loaded is True
 
 
 # ---------------------------------------------------------------------------
@@ -571,13 +593,24 @@ def test_load_activity_detail_and_track(tmp_path) -> None:
     assert repo.load_activity_detail(base, 123456) is base
     stub.fail_methods.discard("fetch_activity_detail")
 
-    with_track = repo.load_activity_track(updated, 900002)
-    assert with_track is not updated
-    ride = with_track.activity(900002)
+    with_file = repo.load_activity_file(updated, 900002)
+    assert with_file is not updated
+    ride = with_file.activity(900002)
     assert ride is not None and len(ride.route_points) == 2
-    assert repo.load_activity_track(with_track, 900002) is with_track
-    stub.track = []
-    assert repo.load_activity_track(base, 900002) is base
+    assert len(ride.samples) == 60 and ride.file_loaded is True
+    assert cache.read() == with_file
+    assert repo.load_activity_file(with_file, 900002) is with_file
+    # 成功但没有轨迹 / 采样时也标记已加载，避免每次打开重复下载。
+    stub.activity_file = ActivityFileData()
+    empty_file = repo.load_activity_file(base, 900002)
+    empty_ride = empty_file.activity(900002)
+    assert empty_ride is not None and empty_ride.file_loaded is True
+    assert empty_ride.route_points == () and empty_ride.samples == ()
+    # 下载失败保留原快照，下次再试。
+    stub.fail_methods.add("fetch_activity_file")
+    assert repo.load_activity_file(base, 900002) is base
+    stub.fail_methods.discard("fetch_activity_file")
+    assert repo.load_activity_file(base, 123456) is base
 
 
 def test_disconnect_clears_credentials_and_cache(tmp_path) -> None:

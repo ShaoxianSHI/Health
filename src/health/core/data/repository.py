@@ -260,8 +260,10 @@ class HealthRepository:
         )
 
         ranges = merge_ranges(list(base.loaded_ranges), DateRange(from_date, to_date))
-        cached_tracks = {
-            item.id: item.route_points for item in base.activities if item.route_points
+        cached_files = {
+            item.id: item
+            for item in base.activities
+            if item.file_loaded or item.route_points or item.samples
         }
 
         kept_activities = [
@@ -273,9 +275,14 @@ class HealthRepository:
             if item.id in seen_ids:
                 continue
             seen_ids.add(item.id)
-            cached_track = cached_tracks.get(item.id, ())
-            if not item.route_points and cached_track:
-                item = replace(item, route_points=cached_track)
+            cached_file = cached_files.get(item.id)
+            if cached_file is not None and not item.file_loaded:
+                item = replace(
+                    item,
+                    route_points=cached_file.route_points,
+                    samples=cached_file.samples,
+                    file_loaded=cached_file.file_loaded,
+                )
             merged_activities.append(item)
         merged_activities.sort(key=lambda item: item.start, reverse=True)
 
@@ -419,22 +426,22 @@ class HealthRepository:
         self.cache.write(updated)
         return updated
 
-    def load_activity_track(self, snapshot: HealthSnapshot, activity_id: int) -> HealthSnapshot:
-        """补拉某次运动的 GPS 轨迹；失败或无变化时返回原快照对象。"""
+    def load_activity_file(self, snapshot: HealthSnapshot, activity_id: int) -> HealthSnapshot:
+        """补拉某次运动的 FIT 文件（GPS 轨迹 + 海拔 / 速度 / 心率曲线采样）。"""
         activity = snapshot.activity(activity_id)
-        if activity is None or activity.route_points:
+        if activity is None or activity.file_loaded:
             return snapshot
-        points = self._optional(
-            lambda: self._with_token(
-                lambda token: self.api.fetch_activity_track(token, activity_id)
-            )
+        data = self._optional(
+            lambda: self._with_token(lambda token: self.api.fetch_activity_file(token, activity_id))
         )
-        if not points:
+        if data is None:
             return snapshot
         updated = replace(
             snapshot,
             activities=tuple(
-                replace(item, route_points=tuple(points)) if item.id == activity_id else item
+                item.with_file_data(data.route_points, data.samples)
+                if item.id == activity_id
+                else item
                 for item in snapshot.activities
             ),
         )

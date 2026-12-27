@@ -18,13 +18,12 @@ from datetime import date
 from enum import StrEnum
 
 from health.core.garmin import parser as garmin_parser
-from health.core.garmin.fit_track import parse_activity_file
+from health.core.garmin.fit_track import ActivityFileData, parse_activity_file
 from health.core.model import (
     ActivityDetailPatch,
     ActivityRecord,
     BodyBatteryReport,
     DailyHealth,
-    GeoPoint,
     HeartRateSeries,
     HeartRateZoneConfig,
     HrvRecord,
@@ -270,9 +269,9 @@ class GarminApi:
             ),
         )
 
-    def fetch_activity_track(self, token: str, activity_id: int) -> list[GeoPoint]:
+    def fetch_activity_file(self, token: str, activity_id: int) -> ActivityFileData:
         return self._parse(
-            "activity track",
+            "activity file",
             lambda: parse_activity_file(
                 self._request(
                     f"/download-service/files/activity/{activity_id}",

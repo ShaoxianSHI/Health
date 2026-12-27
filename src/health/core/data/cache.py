@@ -16,6 +16,7 @@ from typing import Any
 from health.core.atomic import write_text_atomic
 from health.core.model import (
     ActivityRecord,
+    ActivitySample,
     BodyBatteryEvent,
     BodyBatteryReport,
     BodyBatterySample,
@@ -220,6 +221,17 @@ def _encode_activity(item: ActivityRecord) -> dict[str, Any]:
         "locationName": item.location_name,
         "isFavorite": item.is_favorite,
         "isPr": item.is_pr,
+        "fileLoaded": item.file_loaded,
+        "samples": [
+            [
+                sample.elapsed_seconds,
+                sample.distance_meters,
+                sample.heart_rate,
+                sample.speed_mps,
+                sample.altitude_meters,
+            ]
+            for sample in item.samples
+        ],
     }
     if item.route_points:
         data["routePoints"] = [[point.latitude, point.longitude] for point in item.route_points]
@@ -502,6 +514,12 @@ def _decode_hrv(data: dict[str, Any]) -> HrvRecord | None:
     )
 
 
+def _sample_value(entry: list[Any], index: int) -> float | None:
+    if len(entry) <= index or entry[index] is None:
+        return None
+    return _float_or_none({"v": entry[index]}, "v")
+
+
 def _decode_activity(data: dict[str, Any]) -> ActivityRecord | None:
     activity_id = _int_or_none(data, "id")
     start = _parse_datetime(_str_or_none(data, "start"))
@@ -534,6 +552,25 @@ def _decode_activity(data: dict[str, Any]) -> ActivityRecord | None:
                 and math.isfinite(float(lon))
             ):
                 points.append(GeoPoint(latitude=float(lat), longitude=float(lon)))
+    samples: list[ActivitySample] = []
+    raw_samples = data.get("samples")
+    if isinstance(raw_samples, list):
+        for entry in raw_samples:
+            if not isinstance(entry, list) or not entry:
+                continue
+            elapsed = _float_or_none({"v": entry[0]}, "v")
+            if elapsed is None:
+                continue
+
+            samples.append(
+                ActivitySample(
+                    elapsed_seconds=elapsed,
+                    distance_meters=_sample_value(entry, 1),
+                    heart_rate=_sample_value(entry, 2),
+                    speed_mps=_sample_value(entry, 3),
+                    altitude_meters=_sample_value(entry, 4),
+                )
+            )
     return ActivityRecord(
         id=activity_id,
         name=_str_or_none(data, "name") or "运动",
@@ -581,6 +618,8 @@ def _decode_activity(data: dict[str, Any]) -> ActivityRecord | None:
         is_favorite=_bool_or_default(data, "isFavorite", False),
         is_pr=_bool_or_default(data, "isPr", False),
         route_points=tuple(points),
+        samples=tuple(samples),
+        file_loaded=_bool_or_default(data, "fileLoaded", False),
     )
 
 

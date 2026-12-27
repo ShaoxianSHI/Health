@@ -313,6 +313,7 @@ class WorkspacePage(FixedPage):
         self._month_checked = False
         self._pending_metric_request: tuple[MetricKind, date] | None = None
         self._pending_activity_request: int | None = None
+        self._activity_axis = "time"
 
     # ------------------------------------------------------------------ 导航
 
@@ -341,7 +342,12 @@ class WorkspacePage(FixedPage):
         self._pick_date(base + timedelta(days=delta))
 
     def _open_activity(self, activity_id: int) -> None:
+        self._activity_axis = "time"
         self.controller.open_activity(activity_id)
+
+    def _set_activity_axis(self, mode: str) -> None:
+        if mode in ("time", "distance"):
+            self._activity_axis = mode
 
     # ------------------------------------------------------------------ 按需补拉
 
@@ -362,7 +368,7 @@ class WorkspacePage(FixedPage):
         if activity_id is None:
             return
         self.controller.ensure_activity_detail(activity_id)
-        self.controller.ensure_activity_track(activity_id)
+        self.controller.ensure_activity_file(activity_id)
 
     # ------------------------------------------------------------------ 构建
 
@@ -399,10 +405,17 @@ class WorkspacePage(FixedPage):
         activity = snapshot.activity(activity_id) if activity_id is not None else None
         if activity is not None:
             main_layout.addWidget(build_activity_header(self.controller, activity))
-            main_layout.addWidget(build_activity_panel(self.controller, snapshot, activity.id), 1)
-            needs_activity = (not activity.detail_loaded) or (
-                activity.has_start_coordinates and not activity.route_points
+            main_layout.addWidget(
+                build_activity_panel(
+                    self.controller,
+                    snapshot,
+                    activity.id,
+                    axis_mode=self._activity_axis,
+                    on_axis_change=self._set_activity_axis,
+                ),
+                1,
             )
+            needs_activity = (not activity.detail_loaded) or (not activity.file_loaded)
             if needs_activity:
                 if self._pending_activity_request != activity.id:
                     self._pending_activity_request = activity.id

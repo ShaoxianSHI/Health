@@ -173,7 +173,7 @@ class HealthController(QObject):
         self._pending_hr: set[date] = set()
         self._pending_hrv: set[date] = set()
         self._pending_bb: set[date] = set()
-        self._pending_track_ids: set[int] = set()
+        self._pending_file_ids: set[int] = set()
         self._pending_detail_ids: set[int] = set()
         self._dispatch.connect(self._run_posted, Qt.ConnectionType.QueuedConnection)
 
@@ -633,31 +633,31 @@ class HealthController(QObject):
         finally:
             self._post(lambda: self._pending_detail_ids.discard(activity_id))
 
-    def ensure_activity_track(self, activity_id: int) -> None:
+    def ensure_activity_file(self, activity_id: int) -> None:
         current = self._state
         if current.stage != Stage.READY or current.snapshot is None:
             return
         activity = current.snapshot.activity(activity_id)
-        if activity is None or activity.route_points or not activity.has_start_coordinates:
+        if activity is None or activity.file_loaded:
             return
-        if activity_id in self._pending_track_ids:
+        if activity_id in self._pending_file_ids:
             return
-        self._pending_track_ids.add(activity_id)
-        self._submit(lambda: self._load_track_job(activity_id))
+        self._pending_file_ids.add(activity_id)
+        self._submit(lambda: self._load_file_job(activity_id))
 
-    def _load_track_job(self, activity_id: int) -> None:
+    def _load_file_job(self, activity_id: int) -> None:
         try:
             latest = self._canonical_snapshot
             if latest is None:
                 return
             activity = latest.activity(activity_id)
-            if activity is None or activity.route_points:
+            if activity is None or activity.file_loaded:
                 return
-            updated = self._repository.load_activity_track(latest, activity_id)
+            updated = self._repository.load_activity_file(latest, activity_id)
             if updated is not latest:
                 self._apply_canonical_update(updated)
         finally:
-            self._post(lambda: self._pending_track_ids.discard(activity_id))
+            self._post(lambda: self._pending_file_ids.discard(activity_id))
 
 
 __all__ = [
