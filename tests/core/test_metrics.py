@@ -168,14 +168,21 @@ def test_activity_data_groups_match_android_semantics() -> None:
         for group in groups
     }
     assert by_title["时间"]["用时"] == ("15:32", None)
+    assert by_title["时间"]["移动用时"] == ("15:06", None)
     assert by_title["时间"]["总经过时间"] == ("17:45", None)
-    assert "移动用时" not in by_title["时间"]
     assert by_title["速度"]["平均速度"] == ("14.9", "km/h")
+    assert by_title["速度"]["最高速度"] == ("19.5", "km/h")
+    assert by_title["速度"]["平均移动速度"] == ("15.5", "km/h")
     assert by_title["心率"]["平均心率"] == ("122", "bpm")
+    assert by_title["心率"]["最高心率"] == ("141", "bpm")
     assert by_title["心率"]["最低心率"] == ("88", "bpm")
-    assert by_title["海拔"]["海拔范围"] == ("20–42", "米")
     assert by_title["海拔"]["累计爬升"] == ("4", "米")
+    assert by_title["海拔"]["累计下降"] == ("14", "米")
+    assert by_title["海拔"]["海拔范围"] == ("20–42", "米")
     assert "功率与踏频" not in by_title
+    # 时间 / 速度 / 心率 / 海拔四组始终固定三项。
+    for title in ("时间", "速度", "心率", "海拔"):
+        assert len(groups[[g.title for g in groups].index(title)].items) == 3
 
     training = {
         group.title: {item.label: item.value for item in group.items}
@@ -210,6 +217,11 @@ def test_activity_data_groups_match_android_semantics() -> None:
         for group in build_data_groups(run, imperial=False)
     }
     assert run_groups["配速"]["平均配速"] == ("5'00\"", "/km")
+    assert run_groups["配速"]["最高配速"] == ("—", None)
+    assert run_groups["配速"]["平均移动配速"] == ("—", None)
+    assert len(run_groups["时间"]) == 3
+    assert len(run_groups["心率"]) == 3
+    assert len(run_groups["海拔"]) == 3
     run_imperial = {
         group.title: {item.label: (item.value, item.unit) for item in group.items}
         for group in build_data_groups(run, imperial=True)
@@ -217,8 +229,20 @@ def test_activity_data_groups_match_android_semantics() -> None:
     assert run_imperial["配速"]["平均配速"][1] == "/mi"
 
     strength = fixture_activities()[2]
-    strength_titles = [group.title for group in build_data_groups(strength, imperial=False)]
-    assert strength_titles == ["时间", "心率"]
+    strength_groups = build_data_groups(strength, imperial=False)
+    strength_titles = [group.title for group in strength_groups]
+    assert strength_titles == ["时间", "速度", "心率", "海拔"]
+    assert all(len(group.items) == 3 for group in strength_groups)
+    strength_by_title = {
+        group.title: {item.label: (item.value, item.unit) for item in group.items}
+        for group in strength_groups
+    }
+    assert strength_by_title["时间"]["用时"] == ("30:00", None)
+    assert strength_by_title["时间"]["移动用时"] == ("—", None)
+    assert strength_by_title["速度"]["平均速度"] == ("—", None)
+    assert strength_by_title["心率"]["平均心率"] == ("102", "bpm")
+    assert strength_by_title["心率"]["最低心率"] == ("—", None)
+    assert strength_by_title["海拔"]["海拔范围"] == ("—", None)
     strength_training = {
         group.title: {item.label: (item.value, item.unit) for item in group.items}
         for group in build_training_groups(strength)

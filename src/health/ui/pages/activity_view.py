@@ -116,82 +116,116 @@ def _speed_value(type_key: str, speed_mps: float, imperial: bool, is_foot: bool)
     return value, "mph" if imperial else "km/h"
 
 
+def _speed_metric(
+    label: str,
+    type_key: str,
+    speed_mps: float | None,
+    imperial: bool,
+    is_foot: bool,
+) -> MetricValue:
+    if speed_mps is None:
+        return MetricValue(label, "—")
+    value, unit = _speed_value(type_key, speed_mps, imperial, is_foot)
+    return MetricValue(label, value, unit)
+
+
+def _heart_metric(label: str, value: float | None) -> MetricValue:
+    if value is None:
+        return MetricValue(label, "—")
+    return MetricValue(label, format_decimal(value, 0), "bpm")
+
+
+def _elevation_metric(label: str, meters: float | None) -> MetricValue:
+    if meters is None:
+        return MetricValue(label, "—")
+    return MetricValue(label, format_int(_round_int(meters)), "米")
+
+
 def build_data_groups(activity: ActivityRecord, imperial: bool) -> list[MetricGroup]:
     is_foot = activity.type_key in _FOOT_SPORTS
     groups: list[MetricGroup] = []
 
-    time_items: list[MetricValue] = [
-        MetricValue("用时", format_clock_duration(activity.duration_seconds))
-    ]
-    if (
-        activity.moving_seconds is not None
-        and activity.moving_seconds > 0
-        and activity.duration_seconds is not None
-        and abs(activity.moving_seconds - activity.duration_seconds) > 30
-    ):
-        time_items.append(MetricValue("移动用时", format_clock_duration(activity.moving_seconds)))
-    if activity.elapsed_seconds is not None and activity.elapsed_seconds > 0:
-        duration = activity.duration_seconds
-        if duration is None or abs(activity.elapsed_seconds - duration) > 30:
-            time_items.append(
-                MetricValue("总经过时间", format_clock_duration(activity.elapsed_seconds))
-            )
-    if time_items:
-        groups.append(MetricGroup("timer", HRV, "时间", tuple(time_items)))
+    # 时间固定三项：不再根据用时差是否超过 30 秒决定是否显示移动用时 / 总经过时间。
+    groups.append(
+        MetricGroup(
+            "timer",
+            HRV,
+            "时间",
+            (
+                MetricValue("用时", format_clock_duration(activity.duration_seconds)),
+                MetricValue("移动用时", format_clock_duration(activity.moving_seconds)),
+                MetricValue("总经过时间", format_clock_duration(activity.elapsed_seconds)),
+            ),
+        )
+    )
 
-    speed_items: list[MetricValue] = []
-    if activity.average_speed_mps is not None and activity.average_speed_mps > 0:
-        value, unit = _speed_value(activity.type_key, activity.average_speed_mps, imperial, is_foot)
-        speed_items.append(MetricValue("平均配速" if is_foot else "平均速度", value, unit))
-    if activity.max_speed_mps is not None and activity.max_speed_mps > 0:
-        value, unit = _speed_value(activity.type_key, activity.max_speed_mps, imperial, is_foot)
-        speed_items.append(MetricValue("最高配速" if is_foot else "最高速度", value, unit))
-    if speed_items:
-        groups.append(
-            MetricGroup("speed", HYDRATION, "配速" if is_foot else "速度", tuple(speed_items))
+    # 速度 / 配速固定三项：平均、最高、平均移动。
+    groups.append(
+        MetricGroup(
+            "speed",
+            HYDRATION,
+            "配速" if is_foot else "速度",
+            (
+                _speed_metric(
+                    "平均配速" if is_foot else "平均速度",
+                    activity.type_key,
+                    activity.average_speed_mps,
+                    imperial,
+                    is_foot,
+                ),
+                _speed_metric(
+                    "最高配速" if is_foot else "最高速度",
+                    activity.type_key,
+                    activity.max_speed_mps,
+                    imperial,
+                    is_foot,
+                ),
+                _speed_metric(
+                    "平均移动配速" if is_foot else "平均移动速度",
+                    activity.type_key,
+                    activity.average_moving_speed_mps,
+                    imperial,
+                    is_foot,
+                ),
+            ),
         )
+    )
 
-    heart_items: list[MetricValue] = []
-    if activity.average_heart_rate is not None:
-        heart_items.append(
-            MetricValue("平均心率", format_decimal(activity.average_heart_rate, 0), "bpm")
+    groups.append(
+        MetricGroup(
+            "favorite_fill",
+            HEART,
+            "心率",
+            (
+                _heart_metric("平均心率", activity.average_heart_rate),
+                _heart_metric("最高心率", activity.max_heart_rate),
+                _heart_metric("最低心率", activity.min_heart_rate),
+            ),
         )
-    if activity.max_heart_rate is not None:
-        heart_items.append(
-            MetricValue("最高心率", format_decimal(activity.max_heart_rate, 0), "bpm")
-        )
-    if activity.min_heart_rate is not None and activity.min_heart_rate > 0:
-        heart_items.append(
-            MetricValue("最低心率", format_decimal(activity.min_heart_rate, 0), "bpm")
-        )
-    if heart_items:
-        groups.append(MetricGroup("favorite_fill", HEART, "心率", tuple(heart_items)))
+    )
 
-    elevation_items: list[MetricValue] = []
-    if activity.elevation_gain_meters is not None and activity.elevation_gain_meters > 0:
-        elevation_items.append(
-            MetricValue("累计爬升", format_int(_round_int(activity.elevation_gain_meters)), "米")
-        )
-    if activity.elevation_loss_meters is not None and activity.elevation_loss_meters > 0:
-        elevation_items.append(
-            MetricValue("累计下降", format_int(_round_int(activity.elevation_loss_meters)), "米")
-        )
     min_ele = activity.min_elevation_meters
     max_ele = activity.max_elevation_meters
     if min_ele is not None and max_ele is not None:
-        elevation_items.append(
-            MetricValue(
-                "海拔范围",
-                f"{format_int(_round_int(min_ele))}–{format_int(_round_int(max_ele))}",
-                "米",
-            )
+        range_item = MetricValue(
+            "海拔范围",
+            f"{format_int(_round_int(min_ele))}–{format_int(_round_int(max_ele))}",
+            "米",
         )
-    elif activity.average_elevation_meters is not None:
-        elevation_items.append(
-            MetricValue("平均海拔", format_int(_round_int(activity.average_elevation_meters)), "米")
+    else:
+        range_item = MetricValue("海拔范围", "—")
+    groups.append(
+        MetricGroup(
+            "terrain",
+            BODY_BATTERY,
+            "海拔",
+            (
+                _elevation_metric("累计爬升", activity.elevation_gain_meters),
+                _elevation_metric("累计下降", activity.elevation_loss_meters),
+                range_item,
+            ),
         )
-    if elevation_items:
-        groups.append(MetricGroup("terrain", BODY_BATTERY, "海拔", tuple(elevation_items)))
+    )
 
     gear_items: list[MetricValue] = []
     if activity.cadence is not None and activity.cadence > 0:
@@ -770,7 +804,7 @@ def _cover_panel(activity: ActivityRecord, groups: list[MetricGroup], imperial: 
     remaining: list[tuple[str, str, str]] = []
     for group in groups:
         for item in group.items:
-            if item.label == primary_label:
+            if item.label == primary_label or item.value == "—":
                 continue
             remaining.append((item.label, item.value, item.unit or ""))
 
@@ -862,8 +896,8 @@ def build_activity_panel(
     )
     show_zones = activity.has_heart_rate_zones
     zone_config = snapshot.heart_rate_zones_for(activity.type_key) if show_zones else None
-    total_items = sum(len(group.items) for group in data_groups) + sum(
-        len(group.items) for group in training_groups
+    meaningful_items = sum(
+        1 for group in (*data_groups, *training_groups) for item in group.items if item.value != "—"
     )
     sparse = (
         activity.file_loaded
@@ -871,7 +905,7 @@ def build_activity_panel(
         and not has_training_effect
         and not activity.route_points
         and not has_activity_charts(activity)
-        and total_items <= 4
+        and meaningful_items <= 4
     )
     if sparse:
         return _cover_panel(activity, data_groups + training_groups, imperial)
