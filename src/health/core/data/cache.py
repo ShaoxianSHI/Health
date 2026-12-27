@@ -22,8 +22,6 @@ from health.core.model import (
     BodyBatterySummary,
     DailyHealth,
     DateRange,
-    GearInfo,
-    GearStats,
     GeoPoint,
     HealthSnapshot,
     HeartRateSample,
@@ -70,10 +68,6 @@ def encode_snapshot(snapshot: HealthSnapshot) -> str:
         "loadedFrom": snapshot.loaded_from.isoformat() if snapshot.loaded_from else None,
         "loadedTo": snapshot.loaded_to.isoformat() if snapshot.loaded_to else None,
         "syncedAtMillis": snapshot.synced_at_millis,
-        "gearStats": {
-            gear_uuid: _encode_gear_stats(stats)
-            for gear_uuid, stats in sorted(snapshot.gear_stats, key=lambda pair: pair[0])
-        },
     }
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
@@ -226,36 +220,10 @@ def _encode_activity(item: ActivityRecord) -> dict[str, Any]:
         "locationName": item.location_name,
         "isFavorite": item.is_favorite,
         "isPr": item.is_pr,
-        "gearLoaded": item.gear_loaded,
-        "gears": [_encode_gear(gear) for gear in item.gears],
     }
     if item.route_points:
         data["routePoints"] = [[point.latitude, point.longitude] for point in item.route_points]
     return data
-
-
-def _encode_gear(gear: GearInfo) -> dict[str, Any]:
-    return {
-        "uuid": gear.uuid,
-        "displayName": gear.display_name,
-        "customMakeModel": gear.custom_make_model,
-        "gearMakeName": gear.gear_make_name,
-        "gearModelName": gear.gear_model_name,
-        "gearTypeName": gear.gear_type_name,
-        "gearStatusName": gear.gear_status_name,
-        "dateBegin": gear.date_begin.isoformat() if gear.date_begin else None,
-        "dateEnd": gear.date_end.isoformat() if gear.date_end else None,
-        "maximumMeters": gear.maximum_meters,
-        "notes": gear.notes,
-    }
-
-
-def _encode_gear_stats(stats: GearStats) -> dict[str, Any]:
-    return {
-        "totalDistance": stats.total_distance_meters,
-        "totalActivities": stats.total_activities,
-        "processing": stats.processing,
-    }
 
 
 def _encode_heart_rate_series(series: HeartRateSeries) -> dict[str, Any]:
@@ -566,11 +534,6 @@ def _decode_activity(data: dict[str, Any]) -> ActivityRecord | None:
                 and math.isfinite(float(lon))
             ):
                 points.append(GeoPoint(latitude=float(lat), longitude=float(lon)))
-    gears = [
-        gear
-        for gear in (_decode_gear(entry) for entry in _objects(data.get("gears")))
-        if gear is not None
-    ]
     return ActivityRecord(
         id=activity_id,
         name=_str_or_none(data, "name") or "运动",
@@ -618,35 +581,6 @@ def _decode_activity(data: dict[str, Any]) -> ActivityRecord | None:
         is_favorite=_bool_or_default(data, "isFavorite", False),
         is_pr=_bool_or_default(data, "isPr", False),
         route_points=tuple(points),
-        gears=tuple(gears),
-        gear_loaded=_bool_or_default(data, "gearLoaded", bool(gears)),
-    )
-
-
-def _decode_gear(data: dict[str, Any]) -> GearInfo | None:
-    gear_uuid = _str_or_none(data, "uuid")
-    if gear_uuid is None:
-        return None
-    return GearInfo(
-        uuid=gear_uuid,
-        display_name=_str_or_none(data, "displayName"),
-        custom_make_model=_str_or_none(data, "customMakeModel"),
-        gear_make_name=_str_or_none(data, "gearMakeName"),
-        gear_model_name=_str_or_none(data, "gearModelName"),
-        gear_type_name=_str_or_none(data, "gearTypeName"),
-        gear_status_name=_str_or_none(data, "gearStatusName"),
-        date_begin=_parse_date(data.get("dateBegin")),
-        date_end=_parse_date(data.get("dateEnd")),
-        maximum_meters=_float_or_none(data, "maximumMeters"),
-        notes=_str_or_none(data, "notes"),
-    )
-
-
-def _decode_gear_stats(data: dict[str, Any]) -> GearStats:
-    return GearStats(
-        total_distance_meters=_float_or_none(data, "totalDistance"),
-        total_activities=_int_or_none(data, "totalActivities"),
-        processing=_bool_or_default(data, "processing", False),
     )
 
 
@@ -845,11 +779,6 @@ def decode_snapshot(raw: str) -> HealthSnapshot | None:
         heart_rate_zones = [
             _decode_heart_rate_zone(entry) for entry in _objects(root.get("heartRateZones"))
         ]
-        gear_stats: list[tuple[str, GearStats]] = []
-        for gear_uuid, raw_stats in sorted((_dict(root.get("gearStats")) or {}).items()):
-            stats = _dict(raw_stats)
-            if isinstance(gear_uuid, str) and gear_uuid and stats is not None:
-                gear_stats.append((gear_uuid, _decode_gear_stats(stats)))
         return HealthSnapshot(
             profile=_decode_profile(profile_data) if profile_data is not None else None,
             daily=tuple(sorted(daily, key=lambda item: item.date)),
@@ -865,7 +794,6 @@ def decode_snapshot(raw: str) -> HealthSnapshot | None:
             loaded_from=_parse_date(root.get("loadedFrom")),
             loaded_to=_parse_date(root.get("loadedTo")),
             synced_at_millis=_int_or_none(root, "syncedAtMillis") or 0,
-            gear_stats=tuple(gear_stats),
         )
     except Exception:
         return None

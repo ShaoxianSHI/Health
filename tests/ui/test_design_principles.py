@@ -592,51 +592,6 @@ def test_activity_detail_reuses_main_area_with_single_panel(make_window, settle)
     _assert_card_filled(cover, min_width=0.84, min_height=0.74)
 
 
-def test_gear_detail_reuses_main_area_with_single_panel(make_window, settle) -> None:
-    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
-    settle()
-    page = window._page
-    sidebar_rect = _rect(_card(page, "sidebar"), page)
-    main_x = sidebar_rect.x() + sidebar_rect.width() + GUTTER
-    main_width = page.width() - PAGE_MARGIN_X - main_x
-
-    controller.open_activity(900002)
-    settle()
-    settle()
-    controller.open_gear("a1b2c3d4e5f60718293a4b5c6d7e8f90")
-    settle()
-    settle()
-    page = window._page
-    assert isinstance(page, WorkspacePage)
-    assert _rect(_card(page, "sidebar"), page) == sidebar_rect
-    headers = _widgets(page, "mainHeader")
-    assert len(headers) == 1
-    header_rect = _rect(headers[0], page)
-    assert header_rect.x() == main_x and header_rect.width() == main_width
-    assert header_rect.y() == PAGE_MARGIN_Y and header_rect.height() == MAIN_HEADER_HEIGHT
-
-    panel = _card(page, "gearPanel")
-    panel_rect = _rect(panel, page)
-    assert panel_rect.x() == main_x and panel_rect.width() == main_width
-    assert panel_rect.y() == header_rect.y() + header_rect.height() + GUTTER
-    assert panel_rect.y() + panel_rect.height() == page.height() - PAGE_MARGIN_Y
-    assert [sa for sa in page.findChildren(QScrollArea) if sa.isVisible()] == []
-
-    left = _widgets(panel, "gearLeft")
-    right = _widgets(panel, "gearRight")
-    assert len(left) == 1 and len(right) == 1
-    left_rect = _rect(left[0], page)
-    right_rect = _rect(right[0], page)
-    assert left_rect.height() == right_rect.height() == panel_rect.height() - 2
-    assert left_rect.y() == right_rect.y() == panel_rect.y() + 1
-    assert left_rect.x() == panel_rect.x() + 1
-    assert right_rect.x() + right_rect.width() == panel_rect.x() + panel_rect.width() - 1
-    ratio = left_rect.width() / (left_rect.width() + right_rect.width())
-    expected = ACTIVITY_SPLIT_LEFT / (ACTIVITY_SPLIT_LEFT + ACTIVITY_SPLIT_RIGHT)
-    assert abs(ratio - expected) <= 0.03
-    _assert_card_filled(panel, min_width=0.84, min_height=0.70, inset=1)
-
-
 # ---------------------------------------------------------------------------
 # 设置对话框
 # ---------------------------------------------------------------------------

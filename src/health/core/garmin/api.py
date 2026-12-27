@@ -16,7 +16,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from urllib.parse import quote
 
 from health.core.garmin import parser as garmin_parser
 from health.core.garmin.fit_track import parse_activity_file
@@ -25,8 +24,6 @@ from health.core.model import (
     ActivityRecord,
     BodyBatteryReport,
     DailyHealth,
-    GearInfo,
-    GearStats,
     GeoPoint,
     HeartRateSeries,
     HeartRateZoneConfig,
@@ -248,23 +245,6 @@ class GarminApi:
             "activity detail",
             lambda: garmin_parser.parse_activity_detail(
                 self._get_json(f"/activity-service/activity/{activity_id}", token)
-            ),
-        )
-
-    def fetch_activity_gear(self, token: str, activity_id: int) -> list[GearInfo]:
-        return self._parse(
-            "activity gear",
-            lambda: garmin_parser.parse_activity_gear(
-                self._get_json(f"/gear-service/gear/filterGear?activityId={activity_id}", token)
-            ),
-        )
-
-    def fetch_gear_stats(self, token: str, gear_uuid: str) -> GearStats:
-        uuid = gear_uuid.strip()
-        return self._parse(
-            "gear stats",
-            lambda: garmin_parser.parse_gear_stats(
-                self._get_json(f"/gear-service/gear/stats/{quote(uuid, safe='')}", token)
             ),
         )
 

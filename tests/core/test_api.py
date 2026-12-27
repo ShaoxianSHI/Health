@@ -142,8 +142,6 @@ def test_data_endpoints_paths_headers_and_parsers() -> None:
         (200, fixture("activity_detail.json").encode()),
         (200, fixture("heart_rate_zones.json").encode()),
         (200, fixture("body_battery.json").encode()),
-        (200, fixture("activity_gear.json").encode()),
-        (200, fixture("gear_stats.json").encode()),
         (200, build_fit()),
     ]
     recorder = Recorder(responses)
@@ -166,15 +164,6 @@ def test_data_endpoints_paths_headers_and_parsers() -> None:
         api.fetch_body_battery_reports(token, date(2026, 12, 14), date(2026, 12, 14))[0].charged
         == 53
     )
-    gear = api.fetch_activity_gear(token, 900002)
-    assert len(gear) == 1
-    assert gear[0].uuid == "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-    assert gear[0].display_name == "公路车"
-    assert gear[0].gear_type_name == "Bike"
-    stats = api.fetch_gear_stats(token, gear[0].uuid)
-    assert stats.total_distance_meters == 321860.0
-    assert stats.total_activities == 24
-    assert stats.processing is False
     assert len(api.fetch_activity_track(token, 900002)) == 2
 
     urls = [call[1] for call in recorder.calls]
@@ -197,9 +186,7 @@ def test_data_endpoints_paths_headers_and_parsers() -> None:
     assert urls[10].endswith(
         "/wellness-service/wellness/bodyBattery/reports/daily?startDate=2026-12-14&endDate=2026-12-14"
     )
-    assert urls[11].endswith("/gear-service/gear/filterGear?activityId=900002")
-    assert urls[12].endswith("/gear-service/gear/stats/a1b2c3d4e5f60718293a4b5c6d7e8f90")
-    assert urls[13].endswith("/download-service/files/activity/900002")
+    assert urls[11].endswith("/download-service/files/activity/900002")
     for call in recorder.calls[:-1]:
         assert call[0] == "GET"
         assert call[2]["Authorization"] == "Bearer tok"

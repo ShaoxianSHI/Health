@@ -49,13 +49,12 @@ def fixture_activities():  # type: ignore[no-untyped-def]
         GeoPoint(22.5485, 114.0600),
     )
     activities = []
-    gears = tuple(gp.parse_activity_gear(fixture("activity_gear.json")))
     for activity in gp.parse_activities(fixture("activities.json")):
         if activity.id == 900002:
             activity = activity.with_detail(detail)
             from dataclasses import replace
 
-            activity = replace(activity, route_points=route, gears=gears, gear_loaded=True)
+            activity = replace(activity, route_points=route)
         activities.append(activity)
     return activities
 
@@ -148,12 +147,6 @@ def make_snapshot(*, enrich: bool = True) -> HealthSnapshot:
         loaded_from=date(2026, 11, 15),
         loaded_to=date(2026, 12, 14),
         synced_at_millis=1_797_250_000_000,
-        gear_stats=(
-            (
-                "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-                gp.parse_gear_stats(fixture("gear_stats.json")),
-            ),
-        ),
     )
 
 
@@ -180,10 +173,6 @@ class FakeRepository:
         self.loaded_bb: list[date] = []
         self.loaded_detail: list[int] = []
         self.loaded_track: list[int] = []
-        self.loaded_gear: list[int] = []
-        self.loaded_gear_stats: list[str] = []
-        self.gear_by_activity: dict[int, tuple[Any, ...]] = {}
-        self.gear_stats_by_uuid: dict[str, Any] = {}
         self.sync_error: BaseException | None = None
         self._pending_detail: dict[int, Any] = {}
         self._pending_track: dict[int, Any] = {}
@@ -250,37 +239,6 @@ class FakeRepository:
     def load_activity_track(self, snapshot: HealthSnapshot, activity_id: int) -> HealthSnapshot:
         self.loaded_track.append(activity_id)
         return snapshot
-
-    def load_activity_gear(self, snapshot: HealthSnapshot, activity_id: int) -> HealthSnapshot:
-        self.loaded_gear.append(activity_id)
-        gears = self.gear_by_activity.get(activity_id)
-        if gears is None:
-            return snapshot
-        from dataclasses import replace
-
-        return replace(
-            snapshot,
-            activities=tuple(
-                replace(item, gears=tuple(gears), gear_loaded=True)
-                if item.id == activity_id
-                else item
-                for item in snapshot.activities
-            ),
-        )
-
-    def load_gear_stats(self, snapshot: HealthSnapshot, gear_uuid: str) -> HealthSnapshot:
-        self.loaded_gear_stats.append(gear_uuid)
-        stats = self.gear_stats_by_uuid.get(gear_uuid)
-        if stats is None:
-            return snapshot
-        from dataclasses import replace
-
-        merged = dict(snapshot.gear_stats)
-        merged[gear_uuid] = stats
-        return replace(
-            snapshot,
-            gear_stats=tuple(sorted(merged.items(), key=lambda pair: pair[0])),
-        )
 
     def disconnect(self) -> None:
         self.disconnect_calls += 1

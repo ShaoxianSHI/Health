@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import date
 
 from PySide6.QtCore import QPoint, Qt
@@ -11,10 +10,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QLabel, QScrollArea
 
 from health.controller import INVALID_KEY_MESSAGE, Stage
-from health.core.garmin import parser as gp
 from health.core.garmin.api import ErrorKind, GarminApiError
 from health.core.metrics import MetricKind, metric_title
-from health.core.model import GearInfo, GearStats
 from health.ui.charts import TrendBarChart
 from health.ui.main_window import MainWindow
 from health.ui.pages.base import ScrollPage
@@ -24,7 +21,7 @@ from health.ui.pages.status import FatalErrorPage, LoadingPage
 from health.ui.pages.workspace import KPI_ORDER, DayCell, WorkspacePage
 from health.ui.theme import current_palette
 from health.ui.widgets import Button, Card, IconButton, ListRow, Pill
-from tests.helpers import FakeRepository, fixture, make_snapshot
+from tests.helpers import FakeRepository, make_snapshot
 
 
 def _texts(widget) -> list[str]:  # type: ignore[no-untyped-def]
@@ -54,18 +51,6 @@ def _icon_button(widget, tooltip: str) -> IconButton:  # type: ignore[no-untyped
         if button.toolTip() == tooltip and button.isVisible()
     ]
     assert matches, f"找不到 tooltip 为 {tooltip!r} 的图标按钮"
-    return matches[0]
-
-
-def _gear_row(widget, name: str):  # type: ignore[no-untyped-def]
-    matches = [
-        row
-        for row in widget.findChildren(ListRow)
-        if row.isVisible()
-        and row.property("designRole") == "gearRow"
-        and row.accessibleName() == f"装备 {name}"
-    ]
-    assert len(matches) == 1, f"找不到名为 {name!r} 的装备行"
     return matches[0]
 
 
@@ -644,192 +629,6 @@ def test_activity_sparse_cover_and_on_demand_detail_fetch(make_window, settle) -
     assert not _has_text(panel, "心率区间")
     assert not _has_text(panel, "公里")
     assert [sa for sa in page.findChildren(QScrollArea) if sa.isVisible()] == []
-
-
-def test_activity_shows_gear_and_opens_gear_detail_with_back(make_window, settle) -> None:
-    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
-    page = window._page
-    _click(_row(page, "骑行 20:07"))
-    settle()
-    settle()
-    page = window._page
-    panel = _card(page, "activityPanel")
-    assert _has_text(panel, "装备")
-    assert _has_text(panel, "公路车")
-    assert _has_text(panel, "自行车 · Specialized Tarmac SL7")
-    _click(_gear_row(panel, "公路车"))
-    settle()
-    settle()
-
-    gear_uuid = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-    assert controller.state.open_activity_id == 900002
-    assert controller.state.open_gear_uuid == gear_uuid
-    page = window._page
-    assert isinstance(page, WorkspacePage)
-    # 侧栏保持不变
-    assert _has_text(page, "2026年12月")
-    assert _has_text(page, "当天运动")
-    assert _has_text(page, "本月小结")
-    titles = [
-        label.text()
-        for label in page.findChildren(QLabel)
-        if label.isVisible() and label.property("designRole") == "pageTitle"
-    ]
-    assert titles == ["公路车"]
-    assert _icon_button(page, "返回运动详情").isVisible()
-    gear_panel = _card(page, "gearPanel")
-    for expected in (
-        "自行车",
-        "Specialized Tarmac SL7",
-        "装备信息",
-        "类型",
-        "品牌",
-        "Specialized",
-        "型号",
-        "Tarmac SL7",
-        "状态",
-        "使用中",
-        "开始使用",
-        "2024年3月15日",
-        "里程上限",
-        "600.00 公里",
-        "累计使用",
-        "累计距离",
-        "321.86",
-        "公里",
-        "累计活动",
-        "24",
-        "次",
-        "里程使用",
-        "已用 54%",
-        "剩余 278.14 公里",
-        "备注",
-        "周末长距离与通勤",
-    ):
-        assert _has_text(gear_panel, expected), expected
-    assert [sa for sa in page.findChildren(QScrollArea) if sa.isVisible()] == []
-
-    # 返回按钮回到运动详情，再按 Esc 回到当天概览
-    _click(_icon_button(page, "返回运动详情"))
-    settle()
-    assert controller.state.open_gear_uuid is None
-    assert controller.state.open_activity_id == 900002
-    assert _card(window._page, "activityPanel") is not None
-
-    _click(_gear_row(_card(window._page, "activityPanel"), "公路车"))
-    settle()
-    window._escape_shortcut.activated.emit()
-    settle()
-    assert controller.state.open_gear_uuid is None
-    assert controller.state.open_activity_id == 900002
-    assert _card(window._page, "activityPanel") is not None
-
-    window._escape_shortcut.activated.emit()
-    settle()
-    assert controller.state.open_activity_id is None
-    assert _card(window._page, "detailPanel") is not None
-
-
-def test_activity_gear_is_fetched_on_demand_and_stats_load_when_opened(make_window, settle) -> None:
-    gear = tuple(gp.parse_activity_gear(fixture("activity_gear.json")))
-    stats = gp.parse_gear_stats(fixture("gear_stats.json"))
-    gear_uuid = gear[0].uuid
-    base = make_snapshot()
-    snapshot = replace(
-        base,
-        activities=tuple(
-            replace(item, gears=(), gear_loaded=False) if item.id == 900002 else item
-            for item in base.activities
-        ),
-        gear_stats=(),
-    )
-    repo = FakeRepository(snapshot)
-    repo.gear_by_activity[900002] = gear
-    repo.gear_stats_by_uuid[gear_uuid] = stats
-    window, controller, _repo = make_window(repo)
-    _click(_row(window._page, "骑行 20:07"))
-    settle()
-    settle()
-    assert repo.loaded_gear == [900002]
-    ride = controller.state.snapshot.activity(900002)
-    assert ride is not None and ride.gear_loaded is True
-    page = window._page
-    _click(_gear_row(_card(page, "activityPanel"), "公路车"))
-    settle()
-    settle()
-    assert repo.loaded_gear_stats == [gear_uuid]
-    assert controller.state.snapshot.gear_stats_for(gear_uuid) == stats
-    gear_panel = _card(window._page, "gearPanel")
-    assert _has_text(gear_panel, "321.86")
-    assert _has_text(gear_panel, "累计活动")
-    assert _has_text(gear_panel, "24")
-
-    # 统计已缓存：返回再进入不重复请求。
-    _click(_icon_button(window._page, "返回运动详情"))
-    settle()
-    _click(_gear_row(_card(window._page, "activityPanel"), "公路车"))
-    settle()
-    assert repo.loaded_gear_stats == [gear_uuid]
-
-
-def test_sparse_cover_shows_retired_gear_and_over_limit_detail(make_window, settle) -> None:
-    shoe = GearInfo(
-        uuid="shoe-fixture-1",
-        display_name="训练鞋",
-        custom_make_model="Nike Metcon 9",
-        gear_make_name="Nike",
-        gear_model_name="Metcon 9",
-        gear_type_name="Shoes",
-        gear_status_name="retired",
-        date_begin=date(2025, 1, 1),
-        date_end=date(2026, 6, 1),
-        maximum_meters=500_000.0,
-        notes="已退役，保留记录",
-    )
-    stats = GearStats(total_distance_meters=525_000.0, total_activities=80)
-    base = make_snapshot()
-    snapshot = replace(
-        base,
-        activities=tuple(
-            replace(item, gears=(shoe,), gear_loaded=True) if item.id == 900003 else item
-            for item in base.activities
-        ),
-        gear_stats=(("shoe-fixture-1", stats),),
-    )
-    window, controller, _repo = make_window(FakeRepository(snapshot))
-    controller.select_date(date(2026, 12, 12))
-    settle()
-    _click(_row(window._page, "力量训练 18:00"))
-    settle()
-    settle()
-    page = window._page
-    cover = _card(page, "activityCover")
-    assert _has_text(cover, "装备")
-    assert _has_text(cover, "训练鞋")
-    assert _has_text(cover, "鞋类 · Nike Metcon 9 · 已停用")
-    assert [sa for sa in page.findChildren(QScrollArea) if sa.isVisible()] == []
-    _click(_gear_row(cover, "训练鞋"))
-    settle()
-    assert controller.state.open_gear_uuid == "shoe-fixture-1"
-    page = window._page
-    assert _has_text(page, "训练鞋")
-    gear_panel = _card(page, "gearPanel")
-    for expected in (
-        "鞋类",
-        "Nike",
-        "Metcon 9",
-        "已停用",
-        "停用日期",
-        "2026年6月1日",
-        "已用 105%",
-        "已超出 25.00 公里",
-        "已退役，保留记录",
-    ):
-        assert _has_text(gear_panel, expected), expected
-    _click(_icon_button(page, "返回运动详情"))
-    settle()
-    assert controller.state.open_gear_uuid is None
-    assert _card(window._page, "activityCover") is not None
 
 
 # ---------------------------------------------------------------------------

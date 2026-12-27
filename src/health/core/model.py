@@ -237,61 +237,6 @@ class GeoPoint:
 
 
 @dataclass(frozen=True)
-class GearInfo:
-    """Garmin 运动装备（filterGear 返回的一条装备关联记录）。"""
-
-    uuid: str
-    display_name: str | None = None
-    custom_make_model: str | None = None
-    gear_make_name: str | None = None
-    gear_model_name: str | None = None
-    gear_type_name: str | None = None
-    gear_status_name: str | None = None
-    date_begin: date | None = None
-    date_end: date | None = None
-    maximum_meters: float | None = None
-    notes: str | None = None
-
-    @property
-    def title(self) -> str:
-        """展示名称：优先昵称，其次完整型号 / 品牌型号，最后类型兜底。"""
-        for value in (
-            self.display_name,
-            self.custom_make_model,
-            self.gear_model_name,
-            self.gear_make_name,
-            self.gear_type_name,
-        ):
-            if value is not None and value.strip():
-                return value.strip()
-        return "装备"
-
-    @property
-    def make_model(self) -> str | None:
-        if self.custom_make_model is not None and self.custom_make_model.strip():
-            return self.custom_make_model.strip()
-        parts = [
-            value.strip()
-            for value in (self.gear_make_name, self.gear_model_name)
-            if value is not None and value.strip()
-        ]
-        return " ".join(parts) if parts else None
-
-    @property
-    def is_retired(self) -> bool:
-        return (self.gear_status_name or "").strip().upper() == "RETIRED"
-
-
-@dataclass(frozen=True)
-class GearStats:
-    """Garmin 装备累计使用统计（/gear-service/gear/stats/{uuid}）。"""
-
-    total_distance_meters: float | None = None
-    total_activities: int | None = None
-    processing: bool = False
-
-
-@dataclass(frozen=True)
 class ActivityDetailPatch:
     description: str | None = None
     min_heart_rate: float | None = None
@@ -357,8 +302,6 @@ class ActivityRecord:
     is_favorite: bool = False
     is_pr: bool = False
     route_points: tuple[GeoPoint, ...] = ()
-    gears: tuple[GearInfo, ...] = ()
-    gear_loaded: bool = False
 
     @property
     def date(self) -> date:
@@ -399,9 +342,6 @@ class ActivityRecord:
             lap_count=_pick(detail.lap_count, self.lap_count),
             detail_loaded=True,
         )
-
-    def with_gears(self, gears: tuple[GearInfo, ...]) -> ActivityRecord:
-        return replace(self, gears=tuple(gears), gear_loaded=True)
 
     @property
     def has_heart_rate_zones(self) -> bool:
@@ -528,7 +468,6 @@ class HealthSnapshot:
     loaded_from: date | None = None
     loaded_to: date | None = None
     synced_at_millis: int = 0
-    gear_stats: tuple[tuple[str, GearStats], ...] = ()
 
     def daily_on(self, day: date) -> DailyHealth | None:
         return next((item for item in self.daily if item.date == day), None)
@@ -579,9 +518,6 @@ class HealthSnapshot:
     def latest_hrv(self) -> HrvRecord | None:
         return self.hrv[-1] if self.hrv else None
 
-    def gear_stats_for(self, gear_uuid: str) -> GearStats | None:
-        return next((stats for key, stats in self.gear_stats if key == gear_uuid), None)
-
     def recent_daily(self, day: date, days: int) -> list[DailyHealth]:
         """截至 ``day``（含）的最近 ``days`` 天每日数据，按日期升序。"""
         start = day - timedelta(days=days - 1)
@@ -607,8 +543,6 @@ __all__ = [
     "BodyBatterySummary",
     "DailyHealth",
     "DateRange",
-    "GearInfo",
-    "GearStats",
     "GeoPoint",
     "HealthSnapshot",
     "HeartRateSample",
