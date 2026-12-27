@@ -216,7 +216,7 @@ Health/
 ## 第三方资源
 
 - 图标路径来自 [Google Material Symbols](https://fonts.google.com/icons)（Apache License 2.0），仅内嵌 SVG path 数据并由 `ui/icons.py` 重新着色绘制
-- 应用图标为本项目自己的图形（`src/health/resources/health-icon.svg`）
+- 应用图标为本项目自己的图形（`src/health/resources/health-icon.svg`），遵循 macOS 应用图标网格（1024 画布中主体为居中的 824×824 圆角方形、四周留白 100），在 Dock / 启动台 / 访达中与其他 Mac 图标视觉大小一致
 - 顶栏 Garmin Connect 入口使用 Garmin Connect 官方应用图标（`src/health/resources/garmin-connect-*.png`，取自 App Store 公开图标），仅用于指向 Garmin Connect；Garmin 与 Garmin Connect 是 Garmin Ltd. 的商标
 
 ## 许可证

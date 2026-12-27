@@ -314,3 +314,28 @@ def test_sparkline_segmented_bar_and_route_preview(qt_app) -> None:
     route_single = RoutePreview([GeoPoint(22.5431, 114.0579)], STEPS)
     assert not _show(route_single, 76, 46).isNull()
     route_single.close()
+
+
+def test_app_icon_follows_macos_icon_grid() -> None:
+    """应用图标遵循 macOS 网格：1024 画布中主体约 824（≈80.5%），避免在 Dock 里比其他图标大一圈。"""
+    from PySide6.QtGui import QImage
+
+    from health.core import paths
+
+    image = QImage(str(paths.resources_dir() / "health-icon-256.png"))
+    assert not image.isNull()
+    width, height = image.width(), image.height()
+    assert (width, height) == (256, 256)
+    min_x, min_y, max_x, max_y = width, height, -1, -1
+    for y in range(height):
+        for x in range(width):
+            if image.pixelColor(x, y).alpha() >= 32:
+                min_x, min_y = min(min_x, x), min(min_y, y)
+                max_x, max_y = max(max_x, x), max(max_y, y)
+    ratio_x = (max_x - min_x + 1) / width
+    ratio_y = (max_y - min_y + 1) / height
+    assert 0.79 <= ratio_x <= 0.83
+    assert 0.79 <= ratio_y <= 0.83
+    # 画布四角必须透明（留白）
+    assert image.pixelColor(0, 0).alpha() == 0
+    assert image.pixelColor(width - 1, height - 1).alpha() == 0

@@ -188,7 +188,13 @@ class LogoMark(QWidget):
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             renderer = _brand_renderer()
             if renderer is not None and renderer.isValid():
-                renderer.render(painter, QRectF(0, 0, self._size, self._size))
+                # 应用图标母版遵循 macOS 网格：1024 画布中主体是居中的 824×824 圆角方形
+                # （四周留白供 Dock / 访达统一视觉大小）。小尺寸 Logo 里裁掉这圈留白，
+                # 让主体在控件内保持原来的视觉大小。
+                body_ratio = 824.0 / 1024.0
+                extent = (self._size * 0.96) / body_ratio
+                offset = (self._size - extent) / 2.0
+                renderer.render(painter, QRectF(offset, offset, extent, extent))
                 return
             # 资源缺失时的兜底：旧版蓝底心电图标（正常安装不会走到这里）。
             radius = self._size * 9.0 / 34.0
