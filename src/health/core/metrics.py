@@ -178,6 +178,36 @@ def metric_series(
     return points
 
 
+def trend_window(
+    selected_date: date,
+    today: date,
+    *,
+    min_date: date | None = None,
+    days: int = 14,
+    after: int = 7,
+) -> tuple[date, date]:
+    """以 ``selected_date`` 为中心的 ``days`` 天窗口（含首尾），参考 Gallery 画廊条的前后取法。
+
+    - 默认选中日之前占 ``days - 1 - after`` 天（14 天时即前 6 天）、之后占 ``after`` 天（后 7 天），
+      不再把选中日固定放在最右侧；
+    - 之后不足 ``after`` 天时（例如靠近今天、未来日期不可选），显示到 ``today`` 为止的全部日期，
+      缺少的天数补在前面（前面多显示）；
+    - 若补在前面会早于 ``min_date``（已加载范围的起点）且窗口右端还没到 ``today``，则把窗口整体
+      向后平移，保持 14 天完整窗口。
+    """
+    days = max(1, int(days))
+    if days == 1:
+        return selected_date, selected_date
+    after = max(0, min(int(after), days - 1))
+    max_date = max(today, selected_date)
+    end = min(selected_date + timedelta(days=after), max_date)
+    start = end - timedelta(days=days - 1)
+    if min_date is not None and min_date <= selected_date and start < min_date and end < max_date:
+        start = min_date
+        end = min(start + timedelta(days=days - 1), max_date)
+    return start, end
+
+
 def _dash(value: object) -> str:
     return "—" if value is None else str(value)
 
@@ -368,5 +398,6 @@ __all__ = [
     "month_weeks",
     "sleep_detail_stats",
     "steps_detail_stats",
+    "trend_window",
     "weekly_intensity_minutes",
 ]

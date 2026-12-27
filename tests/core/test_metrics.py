@@ -17,6 +17,7 @@ from health.core.metrics import (
     metric_value_text,
     sleep_detail_stats,
     steps_detail_stats,
+    trend_window,
     weekly_intensity_minutes,
 )
 from health.ui.pages.activity_view import (
@@ -237,3 +238,27 @@ def test_zone_range_label_formats_from_floors_and_max() -> None:
 def test_format_decimal_rounding_examples() -> None:
     assert format_decimal(14.94, 1) == "14.9"
     assert format_decimal(15.0, 0) == "15"
+
+
+def test_trend_window_centers_selected_and_shifts_window_near_edges() -> None:
+    today = date(2026, 12, 14)
+    # 今天：后面没有可选日期 → 显示到今天为止的全部，前面多显示 13 天
+    assert trend_window(today, today) == (date(2026, 12, 1), today)
+    # 12/13：后面剩 1 天（12/14）→ 后面全部显示，前面多显示
+    assert trend_window(date(2026, 12, 13), today) == (date(2026, 12, 1), today)
+    # 12/10：后面剩 4 天（12/11–12/14）→ 后面全部显示，前面多显示 9 天
+    assert trend_window(date(2026, 12, 10), today) == (date(2026, 12, 1), today)
+    # 12/7：后面正好 7 天满，前面 6 天 → 选中日位于第 7 根（索引 6）
+    assert trend_window(date(2026, 12, 7), today) == (date(2026, 12, 1), today)
+    # 12/6：不靠近两端时严格围绕选中日：前 6 天、后 7 天
+    assert trend_window(date(2026, 12, 6), today) == (date(2026, 11, 30), date(2026, 12, 13))
+    # 前面不足且右端未到 today：整体向后平移，保持完整 14 天窗口
+    assert trend_window(date(2026, 11, 16), today, min_date=date(2026, 11, 15)) == (
+        date(2026, 11, 15),
+        date(2026, 11, 28),
+    )
+    # 右端已到 today 时无法继续后移，仍保持 14 天窗口
+    assert trend_window(date(2026, 12, 14), today, min_date=date(2026, 12, 10)) == (
+        date(2026, 12, 1),
+        today,
+    )

@@ -1,4 +1,4 @@
-"""唯一的指标详情面板：左侧 14 天趋势（截至所选日期），右侧当日详情。
+"""唯一的指标详情面板：左侧以选中日为中心的 14 天趋势（前后取数），右侧当日详情。
 
 所有 10 个指标共用同一个面板骨架；点击指标卡只是切换本面板内容，不跳转页面。
 右侧按指标展示键值行 / 曲线 / 睡眠阶段，不嵌套其它白色卡片。
@@ -38,6 +38,7 @@ from health.core.metrics import (
     metric_series,
     metric_title,
     sleep_detail_stats,
+    trend_window,
 )
 from health.core.model import (
     BodyBatteryEvent,
@@ -92,13 +93,12 @@ def _divider() -> QWidget:
     return holder
 
 
-def _trend_series(
-    snapshot: HealthSnapshot, selected_date: date, kind: MetricKind
-) -> list[TrendPoint]:
+def _trend_series(snapshot: HealthSnapshot, window_end: date, kind: MetricKind) -> list[TrendPoint]:
+    """窗口最后一天为 ``window_end`` 的 14 天序列（起点由 ``trend_window`` 决定）。"""
     if kind == MetricKind.SLEEP:
         points: list[TrendPoint] = []
         for offset in range(13, -1, -1):
-            day = selected_date - timedelta(days=offset)
+            day = window_end - timedelta(days=offset)
             sleep = snapshot.sleep_on(day)
             value = (
                 float(sleep.total_minutes)
@@ -107,7 +107,7 @@ def _trend_series(
             )
             points.append(TrendPoint(date=day, value=value))
         return points
-    return metric_series(snapshot, selected_date, kind, days=14)
+    return metric_series(snapshot, window_end, kind, days=14)
 
 
 def _rows_for_simple(
@@ -744,9 +744,13 @@ def build_metric_panel(
     zone = snapshot.profile.zone
     tint = METRIC_COLORS[kind]
     title = metric_title(kind)
-    series = _trend_series(snapshot, selected_date, kind)
+    today = controller.today()
+    # 以选中日为中心的 14 天窗口：后面不足 7 天时显示到今天为止的全部，前面多显示。
+    _window_start, window_end = trend_window(selected_date, today, min_date=snapshot.loaded_from)
+    series = _trend_series(snapshot, window_end, kind)
     values = [point.value for point in series if point.value is not None]
     spo2_only_today = kind == MetricKind.SPO2 and not values
+    range_text = f"{format_month_day(series[0].date)} – {format_month_day(series[-1].date)}"
 
     panel = Card(
         padding=0,
@@ -762,11 +766,11 @@ def build_metric_panel(
     title_label.setProperty("designRole", "panelTitle")
     header.addWidget(title_label, 0, Qt.AlignmentFlag.AlignVCenter)
     if kind == MetricKind.SLEEP:
-        meta_text = f"睡眠时长 · 最近 14 天 · 截至 {format_month_day(selected_date)}"
+        meta_text = f"睡眠时长 · 最近 14 天 · {range_text}"
     elif spo2_only_today:
         meta_text = f"当日血氧 · {format_month_day(selected_date)}"
     else:
-        meta_text = f"最近 14 天 · 截至 {format_month_day(selected_date)}"
+        meta_text = f"最近 14 天 · {range_text}"
     meta_label = make_label(meta_text, "labelMedium", "variant")
     meta_label.setProperty("designRole", "panelMeta")
     header.addWidget(meta_label, 0, Qt.AlignmentFlag.AlignVCenter)

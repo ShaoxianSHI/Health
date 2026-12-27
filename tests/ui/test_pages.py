@@ -203,7 +203,7 @@ def test_workspace_day_overview_shows_sidebar_kpis_and_detail(make_window) -> No
     for expected in (
         "步数",
         "最近 14 天",
-        "截至 12月14日",
+        "12月1日 – 12月14日",
         "完成率",
         "68%",
         "目标",
@@ -383,7 +383,14 @@ def test_calendar_click_updates_entire_page_to_selected_day(make_window, settle)
 
     # 详情面板跟随日期：事实行更新
     panel = _card(page, "detailPanel")
-    assert _has_text(panel, "截至 12月13日")
+    # 12/13 靠近今天：后面只剩 12/14 一天，全部显示，前面多显示（12/1 – 12/14）
+    assert _has_text(panel, "12月1日 – 12月14日")
+    chart = panel.findChild(TrendBarChart)
+    assert chart is not None
+    dates = [point.date for point in chart.points]
+    assert dates[0] == date(2026, 12, 1) and dates[-1] == date(2026, 12, 14)
+    assert dates.index(date(2026, 12, 13)) == 12  # 选中日不是最右侧一条
+    assert chart.selected_date == date(2026, 12, 13)
     assert _has_text(panel, "完成率") and _has_text(panel, "21%")
     assert _has_text(panel, "目标") and _has_text(panel, "3,860 步")
     assert _has_text(panel, "活动消耗") and _has_text(panel, "110 千卡")
@@ -437,9 +444,57 @@ def test_trend_chart_click_switches_global_selected_date(make_window, settle) ->
     page = window._page
     assert isinstance(page, WorkspacePage)
     assert _has_text(page, "12月5日 · 周六")
-    assert _has_text(_card(page, "detailPanel"), "截至 12月5日")
+    detail = _card(page, "detailPanel")
+    # 选中的 12/5 位于窗口中间：前面 6 天（11/29–12/4）、后面 7 天（12/6–12/12）
+    assert _has_text(detail, "11月29日 – 12月12日")
+    chart_after = detail.findChild(TrendBarChart)
+    assert chart_after is not None
+    dates_after = [point.date for point in chart_after.points]
+    assert dates_after[0] == date(2026, 11, 29) and dates_after[-1] == date(2026, 12, 12)
+    assert dates_after.index(date(2026, 12, 5)) == 6
+    assert chart_after.selected_date == date(2026, 12, 5)
     # 12/5 是 12/14 往前 9 天：合成数据 steps = 3000 + (9*137)%4200 = 4233
     assert _has_text(_kpi(page, MetricKind.STEPS), "4,233")
+
+
+def test_trend_window_is_centered_around_selected_day_like_gallery(make_window, settle) -> None:
+    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
+    page = window._page
+    chart = _card(page, "detailPanel").findChild(TrendBarChart)
+    assert chart is not None
+    # 今天：后面没有可选日期 → 显示到今天为止的全部，前面多显示（仍是 12/1 – 12/14）
+    dates = [point.date for point in chart.points]
+    assert dates[0] == date(2026, 12, 1) and dates[-1] == date(2026, 12, 14)
+    assert dates.index(date(2026, 12, 14)) == 13
+
+    # 12/7：后面正好 7 天（12/8–12/14），前面 6 天 → 选中日位于第 7 根（索引 6）
+    controller.select_date(date(2026, 12, 7))
+    settle()
+    chart = _card(window._page, "detailPanel").findChild(TrendBarChart)
+    assert chart is not None
+    dates = [point.date for point in chart.points]
+    assert dates[0] == date(2026, 12, 1) and dates[-1] == date(2026, 12, 14)
+    assert dates.index(date(2026, 12, 7)) == 6
+    assert chart.selected_date == date(2026, 12, 7)
+
+    # 12/10：后面只剩 4 天（12/11–12/14）→ 后面全部显示，前面多显示到 12/1
+    controller.select_date(date(2026, 12, 10))
+    settle()
+    chart = _card(window._page, "detailPanel").findChild(TrendBarChart)
+    assert chart is not None
+    dates = [point.date for point in chart.points]
+    assert dates[0] == date(2026, 12, 1) and dates[-1] == date(2026, 12, 14)
+    assert dates.index(date(2026, 12, 10)) == 9
+    assert sum(1 for day in dates if day > date(2026, 12, 10)) == 4
+
+    # 11/16：前面不足 6 天（已加载起点 11/15）→ 整体向后平移成 11/15 – 11/28
+    controller.select_date(date(2026, 11, 16))
+    settle()
+    chart = _card(window._page, "detailPanel").findChild(TrendBarChart)
+    assert chart is not None
+    dates = [point.date for point in chart.points]
+    assert dates[0] == date(2026, 11, 15) and dates[-1] == date(2026, 11, 28)
+    assert dates.index(date(2026, 11, 16)) == 1
 
 
 def test_calendar_month_navigation_and_today_button(make_window, settle) -> None:
