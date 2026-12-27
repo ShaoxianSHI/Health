@@ -8,7 +8,7 @@ from datetime import date
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QLabel, QScrollArea, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QScrollArea, QWidget
 
 from health.controller import INVALID_KEY_MESSAGE, Stage
 from health.core.garmin.api import ErrorKind, GarminApiError
@@ -923,6 +923,37 @@ def test_card_layout_changes_do_not_raise_parent_settings_dialog(
     assert settings.isVisible() is True
     assert layout_dialog.isVisible() is True
     layout_dialog.close()
+
+
+def test_card_layout_and_settings_dialogs_are_destroyed_after_close(
+    make_window, monkeypatch, settle
+) -> None:
+    window, controller, _repo = make_window(FakeRepository(make_snapshot()))
+    controller.open_settings()
+    settle()
+    settings = window._settings_dialog
+    assert isinstance(settings, SettingsDialog)
+
+    opened: list[CardLayoutDialog] = []
+
+    def fake_exec(self):  # type: ignore[no-untyped-def]
+        opened.append(self)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(CardLayoutDialog, "exec", fake_exec)
+    _click(_button_by_text(settings, "自定义卡片…"))
+    settle()
+    assert len(opened) == 1
+    card_dialog = opened[0]
+    # 关闭首页卡片后对象立即被销毁，不残留在顶层窗口列表里。
+    assert card_dialog not in QApplication.topLevelWidgets()
+    assert settings.findChildren(CardLayoutDialog) == []
+
+    controller.close_settings()
+    settle()
+    assert window._settings_dialog is None
+    assert settings not in QApplication.topLevelWidgets()
+    assert window.findChildren(SettingsDialog) == []
 
 
 def test_card_layout_dialog_controls_visibility_and_order(make_window, settle) -> None:

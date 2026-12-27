@@ -212,6 +212,9 @@ class SettingsDialog(QDialog):
     def _open_card_layout(self) -> None:
         dialog = CardLayoutDialog(self.controller, self)
         dialog.exec()
+        # exec() 返回后对话框只是被隐藏；显式销毁，避免在 macOS 窗口切换器里留下隐藏的空白窗口。
+        dialog.hide()
+        dialog.deleteLater()
 
     def _confirm_disconnect(self) -> None:
         dialog = QDialog(self)

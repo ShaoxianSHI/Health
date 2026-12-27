@@ -420,7 +420,8 @@ class MainWindow(QMainWindow):
             return
         self._settings_dialog = None
         dialog.hide()
-        dialog.close()
+        # 不在这里再 close()：关闭窗口按钮/标题栏关闭时本身已处于 closeEvent 内，
+        # 重入 close() 会干扰原生窗口收尾；hide + deleteLater 足够彻底销毁窗口对象。
         dialog.deleteLater()
 
     def _on_settings_finished(self, _result: int) -> None:
