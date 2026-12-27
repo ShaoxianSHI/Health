@@ -325,7 +325,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ 状态驱动
 
     def _sync_day_shortcuts(self, enabled: bool) -> None:
-        """左右方向键切换日期、T 回到今天；只在就绪态且无模态设置对话框时启用（不干扰引导输入框）。"""
+        """左右方向键切换日期、T 回到今天；仅在就绪态且未打开设置时启用。"""
         for action in (self._prev_day_action, self._next_day_action, self._today_action):
             action.setEnabled(enabled)
             action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
