@@ -4,7 +4,7 @@
       <stop offset="0" stop-color="#FFFFFF"/>
       <stop offset="1" stop-color="#F2F3F7"/>
     </linearGradient>
-    <linearGradient id="pulse" x1="188" y1="225" x2="836" y2="799" gradientUnits="userSpaceOnUse">
+    <linearGradient id="pulse" x1="188" y1="239" x2="836" y2="813" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#FF3B30"/>
       <stop offset="0.42" stop-color="#FF6257"/>
       <stop offset="0.58" stop-color="#B9B9BF"/>
@@ -17,8 +17,8 @@
   <!-- macOS 应用图标网格：1024 画布中主体为居中的 824×824 圆角方形（四边留白 100），
        与其他 Mac 图标在 Dock / 启动台 / 访达中的视觉大小一致。 -->
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)" stroke="#E2E3E8" stroke-width="5" filter="url(#shadow)"/>
-  <path d="M512 770 C 512 770 232 594 232 394 C 232 300 306 234 388 234 C 446 234 492 266 512 314 C 532 266 578 234 636 234 C 718 234 792 300 792 394 C 792 594 512 770 512 770 Z"
+  <path d="M512 784 C 512 784 232 608 232 408 C 232 314 306 248 388 248 C 446 248 492 280 512 328 C 532 280 578 248 636 248 C 718 248 792 314 792 408 C 792 608 512 784 512 784 Z"
         fill="none" stroke="url(#pulse)" stroke-width="53" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M291 519 H369 L413 448 L466 621 L519 402 L569 595 L611 519 H733"
+  <path d="M291 533 H369 L413 462 L466 635 L519 416 L569 609 L611 533 H733"
         fill="none" stroke="url(#pulse)" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
