@@ -64,6 +64,12 @@ def format_month_title(month: YearMonth) -> str:
     return f"{month.year}年{month.month}月"
 
 
+def format_full_date(value: date | None) -> str:
+    if value is None:
+        return "—"
+    return f"{value.year}年{value.month}月{value.day}日"
+
+
 def weekday_char(iso_weekday: int) -> str:
     """ISO 周几（周一=1）对应的单字星期标题：一 / 二 / … / 日。"""
     return _WEEKDAY_CHARS[(iso_weekday - 1) % 7]
@@ -348,6 +354,34 @@ def sport_group_label(group: str) -> str:
     return _SPORT_GROUP_LABELS.get(group, "其他")
 
 
+_GEAR_TYPE_LABELS = {
+    "SHOES": "鞋类",
+    "SHOE": "鞋类",
+    "RUNNING SHOES": "跑鞋",
+    "BIKE": "自行车",
+    "BIKES": "自行车",
+    "BICYCLE": "自行车",
+    "HELMET": "头盔",
+    "OTHER": "其他",
+}
+
+
+def gear_type_label(value: str | None) -> str:
+    if value is None or not value.strip():
+        return "装备"
+    normalized = value.strip()
+    return _GEAR_TYPE_LABELS.get(normalized.upper(), normalized)
+
+
+def gear_status_label(value: str | None) -> str:
+    normalized = (value or "").strip().upper()
+    if normalized == "ACTIVE":
+        return "使用中"
+    if normalized == "RETIRED":
+        return "已停用"
+    return value.strip() if value and value.strip() else "—"
+
+
 def day_start_millis(day: date, zone: tzinfo | None = None) -> int:
     """某天 00:00（账号时区）的 epoch 毫秒。"""
     tz = zone or datetime.now().astimezone().tzinfo or UTC
@@ -373,6 +407,7 @@ __all__ = [
     "format_datetime",
     "format_decimal",
     "format_distance",
+    "format_full_date",
     "format_hours_minutes",
     "format_int",
     "format_liters",
@@ -385,6 +420,8 @@ __all__ = [
     "format_speed_kmh",
     "format_sync_time",
     "format_weekday",
+    "gear_status_label",
+    "gear_type_label",
     "hrv_status_label",
     "hrv_status_tone",
     "sleep_score_label",

@@ -56,6 +56,8 @@ class StubApi:
         self.hrv = gp.parse_hrv(fixture("hrv.json"))
         self.activities = gp.parse_activities(fixture("activities.json"))
         self.activity_detail = gp.parse_activity_detail(fixture("activity_detail.json"))
+        self.activity_gear = gp.parse_activity_gear(fixture("activity_gear.json"))
+        self.gear_stats = gp.parse_gear_stats(fixture("gear_stats.json"))
         self.zones = gp.parse_heart_rate_zones(fixture("heart_rate_zones.json"))
         self.body_battery = gp.parse_body_battery_reports(fixture("body_battery.json"))
         self.heart_rate: HeartRateSeries | None = None
@@ -153,6 +155,16 @@ class StubApi:
         self._check("fetch_body_battery_reports", token)
         self.calls.append(("body_battery", from_date, to_date))
         return [item for item in self.body_battery if from_date <= item.date <= to_date]
+
+    def fetch_activity_gear(self, token: str, activity_id: int):
+        self._check("fetch_activity_gear", token)
+        self.calls.append(("gear", activity_id))
+        return list(self.activity_gear)
+
+    def fetch_gear_stats(self, token: str, gear_uuid: str):
+        self._check("fetch_gear_stats", token)
+        self.calls.append(("gear_stats", gear_uuid))
+        return self.gear_stats
 
     def fetch_heart_rate_zones(self, token: str):
         self._check("fetch_heart_rate_zones", token)
@@ -578,6 +590,76 @@ def test_load_activity_detail_and_track(tmp_path) -> None:
     assert repo.load_activity_track(with_track, 900002) is with_track
     stub.track = []
     assert repo.load_activity_track(base, 900002) is base
+
+
+def test_load_activity_gear_and_gear_stats_are_cached(tmp_path) -> None:
+    repo, stub, _credentials, cache = connected_repo(tmp_path)
+    raw_activity = next(item for item in stub.activities if item.id == 900002)
+    base = HealthSnapshot(profile=stub.profile, activities=(raw_activity,))
+    assert raw_activity.gear_loaded is False
+
+    updated = repo.load_activity_gear(base, 900002)
+    assert updated is not base
+    ride = updated.activity(900002)
+    assert ride is not None and ride.gear_loaded is True
+    assert len(ride.gears) == 1 and ride.gears[0].title == "公路车"
+    assert cache.read() == updated
+    # 已加载（含空结果）不再请求。
+    calls_before = len(stub.calls)
+    assert repo.load_activity_gear(updated, 900002) is updated
+    assert len(stub.calls) == calls_before
+
+    stub.fail_methods.add("fetch_activity_gear")
+    assert repo.load_activity_gear(base, 900002) is base
+    assert repo.load_activity_gear(base, 123456) is base
+    stub.fail_methods.discard("fetch_activity_gear")
+
+    # 成功返回空列表也算已加载，避免每次打开运动都重复请求。
+    stub.activity_gear = []
+    empty = repo.load_activity_gear(base, 900002)
+    empty_ride = empty.activity(900002)
+    assert empty is not base
+    assert empty_ride is not None and empty_ride.gear_loaded is True and empty_ride.gears == ()
+
+    gear_uuid = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    plain = HealthSnapshot(profile=stub.profile)
+    with_stats = repo.load_gear_stats(plain, gear_uuid)
+    assert with_stats is not plain
+    stats = with_stats.gear_stats_for(gear_uuid)
+    assert stats is not None
+    assert stats.total_distance_meters is not None
+    assert stats.total_distance_meters == pytest.approx(321_860.0)
+    assert stats.total_activities == 24
+    assert cache.read() == with_stats
+    stats_calls = len(stub.calls)
+    assert repo.load_gear_stats(with_stats, gear_uuid) is with_stats
+    assert len(stub.calls) == stats_calls
+    assert repo.load_gear_stats(plain, "") is plain
+    stub.fail_methods.add("fetch_gear_stats")
+    assert repo.load_gear_stats(plain, gear_uuid) is plain
+
+
+def test_sync_preserves_cached_activity_gears_and_gear_stats(tmp_path) -> None:
+    repo, stub, _credentials, _cache = connected_repo(tmp_path)
+    ride = replace(
+        stub.activities[0],
+        gears=tuple(stub.activity_gear),
+        gear_loaded=True,
+    )
+    stats = stub.gear_stats
+    base = HealthSnapshot(
+        profile=stub.profile,
+        activities=(ride,),
+        loaded_ranges=(DateRange(FIXED_TODAY, FIXED_TODAY),),
+        gear_stats=((ride.gears[0].uuid, stats),),
+    )
+    merged = repo.sync(base, FIXED_TODAY, FIXED_TODAY)
+    # 同步本身不逐条拉装备；按需加载过的装备与统计在合并后不能丢。
+    assert not [call for call in stub.calls if call[0] in {"gear", "gear_stats"}]
+    merged_ride = merged.activity(900002)
+    assert merged_ride is not None and merged_ride.gear_loaded is True
+    assert [gear.title for gear in merged_ride.gears] == ["公路车"]
+    assert merged.gear_stats_for(ride.gears[0].uuid) == stats
 
 
 def test_disconnect_clears_credentials_and_cache(tmp_path) -> None:

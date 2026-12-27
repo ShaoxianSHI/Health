@@ -28,11 +28,13 @@ from health.core.format import (
     format_decimal,
     format_int,
     format_signed_int,
+    gear_status_label,
+    gear_type_label,
     training_effect_label,
     training_effect_scale_label,
     workout_feel_label,
 )
-from health.core.model import ActivityRecord, HealthSnapshot, HeartRateZoneConfig
+from health.core.model import ActivityRecord, GearInfo, HealthSnapshot, HeartRateZoneConfig
 from health.ui import launchers
 from health.ui.charts import RoutePreview, SegmentedBar
 from health.ui.design import (
@@ -54,12 +56,13 @@ from health.ui.theme import (
     ZONE_COLORS,
     current_palette,
 )
-from health.ui.visuals import activity_color, activity_icon_name
+from health.ui.visuals import activity_color, activity_icon_name, gear_color, gear_icon_name
 from health.ui.widgets import (
     Card,
     IconButton,
     IconLabel,
     LinearProgressBar,
+    ListRow,
     hbox,
     hline,
     make_label,
@@ -263,6 +266,12 @@ def zone_range_label(config: HeartRateZoneConfig | None, index: int) -> str | No
     return f"{start}+"
 
 
+def _chevron(size: int = 13) -> IconLabel:
+    color = QColor(current_palette().on_surface_variant)
+    color.setAlphaF(0.5)
+    return IconLabel("chevron_right", color, size)
+
+
 def _heading(text: str) -> QWidget:
     label = make_label(text, "titleSmall", weight=600)
     label.setProperty("designRole", "sectionHeading")
@@ -406,6 +415,52 @@ def _overview_block(
         preview.setFixedSize(110, 62)
         value_row.addWidget(preview, 0, Qt.AlignmentFlag.AlignBottom)
     col.addLayout(value_row)
+    return holder
+
+
+def _gear_row(controller: HealthController, gear: GearInfo) -> ListRow:
+    row = ListRow(height=40, margins=(6, 0, 2, 0), spacing=0)
+    row.setProperty("designRole", "gearRow")
+    row.setAccessibleName(f"装备 {gear.title}")
+    row.setToolTip("查看装备详情")
+    row.clicked.connect(lambda gear_uuid=gear.uuid: controller.open_gear(gear_uuid))
+    row.body.addWidget(
+        IconLabel(gear_icon_name(gear), gear_color(gear), 16),
+        0,
+        Qt.AlignmentFlag.AlignVCenter,
+    )
+    row.body.addSpacing(10)
+    text_col = vbox(1)
+    title = make_label(gear.title, "bodyMedium", weight=600)
+    title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    title.setToolTip(gear.title)
+    text_col.addWidget(title)
+    sub_parts: list[str] = []
+    if gear.gear_type_name and gear.gear_type_name.strip():
+        sub_parts.append(gear_type_label(gear.gear_type_name))
+    make_model = gear.make_model
+    if make_model and make_model != gear.title:
+        sub_parts.append(make_model)
+    if gear.is_retired:
+        sub_parts.append(gear_status_label(gear.gear_status_name))
+    sub_text = " · ".join(sub_parts) if sub_parts else "查看装备详情"
+    sub_label = make_label(sub_text, "labelSmall", "variant")
+    sub_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    sub_label.setToolTip(sub_text)
+    text_col.addWidget(sub_label)
+    row.body.addLayout(text_col, 1)
+    row.body.addWidget(_chevron(), 0, Qt.AlignmentFlag.AlignVCenter)
+    return row
+
+
+def _gear_block(controller: HealthController, gears: tuple[GearInfo, ...]) -> QWidget:
+    holder = QWidget()
+    col = vbox(0)
+    holder.setLayout(col)
+    col.addWidget(_heading("装备"))
+    col.addSpacing(4)
+    for gear in gears:
+        col.addWidget(_gear_row(controller, gear))
     return holder
 
 
@@ -599,6 +654,11 @@ def _dense_panel(
     left_col = vbox(0, (24, 16, 24, 16))
     left_widget.setLayout(left_col)
     left_col.addWidget(_overview_block(controller, activity, imperial))
+    if activity.gears:
+        left_col.addSpacing(12)
+        left_col.addWidget(_hdivider())
+        left_col.addSpacing(10)
+        left_col.addWidget(_gear_block(controller, activity.gears))
     if data_groups:
         left_col.addSpacing(14)
         left_col.addWidget(_hdivider())
@@ -648,7 +708,12 @@ def _dense_panel(
     return panel
 
 
-def _cover_panel(activity: ActivityRecord, groups: list[MetricGroup], imperial: bool) -> Card:
+def _cover_panel(
+    controller: HealthController,
+    activity: ActivityRecord,
+    groups: list[MetricGroup],
+    imperial: bool,
+) -> Card:
     palette = current_palette()
     panel = Card(padding=0, margins=(16, 16, 16, 16), spacing=0, horizontal=True)
     panel.body.setSpacing(GUTTER)
@@ -705,6 +770,11 @@ def _cover_panel(activity: ActivityRecord, groups: list[MetricGroup], imperial: 
         hero_value_row.addWidget(unit_label, 0, Qt.AlignmentFlag.AlignBottom)
     hero_value_row.addStretch(1)
     hero_col.addLayout(hero_value_row)
+    if activity.gears:
+        hero_col.addSpacing(16)
+        hero_col.addWidget(_hdivider())
+        hero_col.addSpacing(12)
+        hero_col.addWidget(_gear_block(controller, activity.gears))
     hero_block.setAccessibleName(f"{primary_label} {primary_value} {primary_unit or ''}".strip())
 
     if remaining:
@@ -770,7 +840,7 @@ def build_activity_panel(
         and total_items <= 4
     )
     if sparse:
-        return _cover_panel(activity, data_groups + training_groups, imperial)
+        return _cover_panel(controller, activity, data_groups + training_groups, imperial)
     return _dense_panel(
         controller,
         snapshot,

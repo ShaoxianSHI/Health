@@ -315,9 +315,17 @@ def test_navigation_overlays_and_replace_key_flow(tmp_path) -> None:
     controller.open_activity(900002)
     assert controller.state.open_activity_id == 900002
     assert controller.state.open_metric is None
+    controller.open_gear("gear-1")
+    assert controller.state.open_gear_uuid == "gear-1"
+    assert controller.state.open_activity_id == 900002
+    controller.close_gear()
+    assert controller.state.open_gear_uuid is None
+    assert controller.state.open_activity_id == 900002
+    controller.open_gear("gear-1")
     controller.open_settings()
     assert controller.state.show_settings is True
     assert controller.state.open_activity_id is None
+    assert controller.state.open_gear_uuid is None
     assert controller.state.open_metric is None
     controller.close_settings()
     assert controller.state.show_settings is False
@@ -326,8 +334,15 @@ def test_navigation_overlays_and_replace_key_flow(tmp_path) -> None:
     controller.close_metric()
     assert controller.state.open_metric is None
     controller.open_activity(900002)
+    controller.open_gear("gear-1")
     controller.close_activity()
     assert controller.state.open_activity_id is None
+    assert controller.state.open_gear_uuid is None
+    controller.open_activity(900002)
+    controller.open_gear("gear-1")
+    controller.open_activity(900003)
+    assert controller.state.open_activity_id == 900003
+    assert controller.state.open_gear_uuid is None
 
     controller.start_replace_key()
     state = controller.state
@@ -454,9 +469,21 @@ def test_on_demand_loaders_update_snapshot_and_deduplicate(tmp_path) -> None:
     controller.ensure_activity_track(900002)
     ride = controller.state.snapshot.activity(900002)
     assert len(ride.route_points) == 2
+    assert ride.gear_loaded is False
+    controller.ensure_activity_gear(900002)
+    ride = controller.state.snapshot.activity(900002)
+    assert ride.gear_loaded is True
+    assert [gear.title for gear in ride.gears] == ["公路车"]
+    gear_uuid = ride.gears[0].uuid
+    assert controller.state.snapshot.gear_stats_for(gear_uuid) is None
+    controller.ensure_gear_stats(gear_uuid)
+    stats = controller.state.snapshot.gear_stats_for(gear_uuid)
+    assert stats is not None and stats.total_activities == 24
     calls = len(stub.calls)
     controller.ensure_activity_detail(900002)
+    controller.ensure_activity_gear(900002)
     controller.ensure_activity_track(900002)
+    controller.ensure_gear_stats(gear_uuid)
     assert len(stub.calls) == calls
 
 
@@ -467,6 +494,8 @@ def test_on_demand_loaders_are_ignored_outside_ready_stage(tmp_path) -> None:
     controller.ensure_heart_rate_series(date(2026, 12, 10))
     controller.ensure_activity_detail(900002)
     controller.ensure_activity_track(900002)
+    controller.ensure_activity_gear(900002)
+    controller.ensure_gear_stats("a1b2c3d4e5f60718293a4b5c6d7e8f90")
     controller.ensure_hrv_series(date(2026, 12, 10))
     controller.ensure_body_battery_report(date(2026, 12, 10))
     assert stub.calls == []

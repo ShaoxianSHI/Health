@@ -263,6 +263,11 @@ class HealthRepository:
         cached_tracks = {
             item.id: item.route_points for item in base.activities if item.route_points
         }
+        cached_gears = {
+            item.id: (item.gears, item.gear_loaded)
+            for item in base.activities
+            if item.gear_loaded or item.gears
+        }
 
         kept_activities = [
             item for item in base.activities if not (from_date <= item.date <= to_date)
@@ -276,6 +281,9 @@ class HealthRepository:
             cached_track = cached_tracks.get(item.id, ())
             if not item.route_points and cached_track:
                 item = replace(item, route_points=cached_track)
+            cached_gear = cached_gears.get(item.id)
+            if cached_gear is not None and not item.gear_loaded:
+                item = replace(item, gears=cached_gear[0], gear_loaded=cached_gear[1])
             merged_activities.append(item)
         merged_activities.sort(key=lambda item: item.start, reverse=True)
 
@@ -310,6 +318,7 @@ class HealthRepository:
             loaded_from=min((item.from_date for item in ranges), default=None),
             loaded_to=max((item.to_date for item in ranges), default=None),
             synced_at_millis=self._now_millis(),
+            gear_stats=base.gear_stats,
         )
         self.cache.write(merged)
         return merged
@@ -415,6 +424,46 @@ class HealthRepository:
                 item.with_detail(detail) if item.id == activity_id else item
                 for item in snapshot.activities
             ),
+        )
+        self.cache.write(updated)
+        return updated
+
+    def load_activity_gear(self, snapshot: HealthSnapshot, activity_id: int) -> HealthSnapshot:
+        """按需补拉某次运动的装备；成功（包括空列表）会标记已加载并写入快照。"""
+        activity = snapshot.activity(activity_id)
+        if activity is None or activity.gear_loaded:
+            return snapshot
+        gears = self._optional(
+            lambda: self._with_token(lambda token: self.api.fetch_activity_gear(token, activity_id))
+        )
+        if gears is None:
+            return snapshot
+        updated = replace(
+            snapshot,
+            activities=tuple(
+                replace(item, gears=tuple(gears), gear_loaded=True)
+                if item.id == activity_id
+                else item
+                for item in snapshot.activities
+            ),
+        )
+        self.cache.write(updated)
+        return updated
+
+    def load_gear_stats(self, snapshot: HealthSnapshot, gear_uuid: str) -> HealthSnapshot:
+        """按需补拉某件装备的累计使用统计；已缓存或失败时返回原快照。"""
+        if not gear_uuid or snapshot.gear_stats_for(gear_uuid) is not None:
+            return snapshot
+        stats = self._optional(
+            lambda: self._with_token(lambda token: self.api.fetch_gear_stats(token, gear_uuid))
+        )
+        if stats is None:
+            return snapshot
+        merged_stats = dict(snapshot.gear_stats)
+        merged_stats[gear_uuid] = stats
+        updated = replace(
+            snapshot,
+            gear_stats=tuple(sorted(merged_stats.items(), key=lambda pair: pair[0])),
         )
         self.cache.write(updated)
         return updated

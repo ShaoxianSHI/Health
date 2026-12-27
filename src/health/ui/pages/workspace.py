@@ -74,6 +74,7 @@ from health.ui.pages.activity_view import (
 )
 from health.ui.pages.base import FixedPage, error_banner_if_needed
 from health.ui.pages.common import FactRows
+from health.ui.pages.gear_view import build_gear_header, build_gear_panel
 from health.ui.pages.metric_panel import build_metric_panel
 from health.ui.theme import (
     BODY_BATTERY,
@@ -313,6 +314,7 @@ class WorkspacePage(FixedPage):
         self._month_checked = False
         self._pending_metric_request: tuple[MetricKind, date] | None = None
         self._pending_activity_request: int | None = None
+        self._pending_gear_request: str | None = None
 
     # ------------------------------------------------------------------ 导航
 
@@ -362,7 +364,13 @@ class WorkspacePage(FixedPage):
         if activity_id is None:
             return
         self.controller.ensure_activity_detail(activity_id)
+        self.controller.ensure_activity_gear(activity_id)
         self.controller.ensure_activity_track(activity_id)
+
+    def _request_gear_data(self) -> None:
+        gear_uuid = self._pending_gear_request
+        if gear_uuid is not None:
+            self.controller.ensure_gear_stats(gear_uuid)
 
     # ------------------------------------------------------------------ 构建
 
@@ -398,10 +406,28 @@ class WorkspacePage(FixedPage):
         activity_id = state.open_activity_id
         activity = snapshot.activity(activity_id) if activity_id is not None else None
         if activity is not None:
-            main_layout.addWidget(build_activity_header(self.controller, activity))
-            main_layout.addWidget(build_activity_panel(self.controller, snapshot, activity.id), 1)
-            needs_activity = (not activity.detail_loaded) or (
-                activity.has_start_coordinates and not activity.route_points
+            gear = (
+                next(
+                    (item for item in activity.gears if item.uuid == state.open_gear_uuid),
+                    None,
+                )
+                if state.open_gear_uuid is not None
+                else None
+            )
+            if gear is not None:
+                main_layout.addWidget(build_gear_header(self.controller, gear))
+                main_layout.addWidget(build_gear_panel(snapshot, gear), 1)
+                self._schedule_gear_request(snapshot, gear.uuid)
+            else:
+                main_layout.addWidget(build_activity_header(self.controller, activity))
+                main_layout.addWidget(
+                    build_activity_panel(self.controller, snapshot, activity.id), 1
+                )
+                self._pending_gear_request = None
+            needs_activity = (
+                (not activity.detail_loaded)
+                or (activity.has_start_coordinates and not activity.route_points)
+                or (not activity.gear_loaded)
             )
             if needs_activity:
                 if self._pending_activity_request != activity.id:
@@ -410,6 +436,8 @@ class WorkspacePage(FixedPage):
             else:
                 self._pending_activity_request = None
         else:
+            self._pending_activity_request = None
+            self._pending_gear_request = None
             main_layout.addWidget(self._day_header(selected_date, today))
             main_layout.addLayout(self._kpi_grid(snapshot, selected_date))
             selected_kind = state.open_metric or MetricKind.STEPS
@@ -439,6 +467,14 @@ class WorkspacePage(FixedPage):
         if self._pending_metric_request != key:
             self._pending_metric_request = key
             QTimer.singleShot(0, self._request_metric_data)
+
+    def _schedule_gear_request(self, snapshot: HealthSnapshot, gear_uuid: str) -> None:
+        if snapshot.gear_stats_for(gear_uuid) is not None:
+            self._pending_gear_request = None
+            return
+        if self._pending_gear_request != gear_uuid:
+            self._pending_gear_request = gear_uuid
+            QTimer.singleShot(0, self._request_gear_data)
 
     # ------------------------------------------------------------------ 主区页头与 KPI
 

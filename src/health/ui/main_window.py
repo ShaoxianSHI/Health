@@ -1,4 +1,4 @@
-"""主窗口：固定顶栏 + 单一工作台（左侧日历侧栏 + 右侧日概览 / 运动详情）与模态设置对话框。
+"""主窗口：固定顶栏 + 单一工作台（左侧日历 + 右侧日概览 / 运动 / 装备详情）与设置对话框。
 
 不再有「健康 / 运动 / 日历」页面切换，也没有指标独立页面：所有内容围绕同一个
 工作台组织，由左侧日历驱动选中日期。根栈只负责加载 / 引导 / 致命错误 / 就绪外壳。
@@ -280,6 +280,8 @@ class MainWindow(QMainWindow):
         state = self.controller.state
         if state.show_settings:
             self.controller.close_settings()
+        elif state.open_gear_uuid is not None:
+            self.controller.close_gear()
         elif state.open_activity_id is not None:
             self.controller.close_activity()
 

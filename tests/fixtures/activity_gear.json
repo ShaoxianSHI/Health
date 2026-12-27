@@ -1,0 +1,18 @@
+[
+  {
+    "gearPk": 37406207,
+    "uuid": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "userProfilePk": 80653452,
+    "gearMakeName": "Specialized",
+    "gearModelName": "Tarmac SL7",
+    "gearTypeName": "Bike",
+    "gearStatusName": "active",
+    "displayName": "公路车",
+    "customMakeModel": "Specialized Tarmac SL7",
+    "dateBegin": "2024-03-15T00:00:00.0",
+    "dateEnd": null,
+    "maximumMeters": 600000.0,
+    "notified": false,
+    "notes": "周末长距离与通勤"
+  }
+]

@@ -21,6 +21,8 @@ from health.core.model import (
     BodyBatterySample,
     BodyBatterySummary,
     DailyHealth,
+    GearInfo,
+    GearStats,
     HeartRateSample,
     HeartRateSeries,
     HeartRateZoneConfig,
@@ -508,6 +510,75 @@ def parse_activity_detail(raw: str) -> ActivityDetailPatch:
     )
 
 
+def _parse_gear_date(value: Any) -> date | None:
+    if isinstance(value, str):
+        return _parse_date_or_none(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return datetime.fromtimestamp(value / 1000.0, tz=UTC).date()
+    return None
+
+
+def parse_activity_gear(raw: str) -> list[GearInfo]:
+    """解析某次运动的装备关联（filterGear 返回 JSON 数组）。
+
+    同时兼容旧版 filterGear 字段与 v2 装备字段；缺少 uuid 的条目直接跳过，
+    其余字段缺失保持 None，不补默认值。
+    """
+    if raw.strip() in ("", "null"):
+        return []
+    array = _top_level_array(raw, "gear")
+    items: list[GearInfo] = []
+    seen: set[str] = set()
+    for entry in array:
+        item = _obj(entry)
+        if item is None:
+            continue
+        gear_uuid = _first_not_none(_str(item, "uuid"), _str(item, "gearUuid"))
+        if gear_uuid is None:
+            continue
+        gear_uuid = gear_uuid.strip()
+        if not gear_uuid or gear_uuid in seen:
+            continue
+        seen.add(gear_uuid)
+        maximum = _first_not_none(_dbl(item, "maximumMeters"), _dbl(item, "maxUsageDistanceMeters"))
+        items.append(
+            GearInfo(
+                uuid=gear_uuid,
+                display_name=_first_not_none(_str(item, "displayName"), _str(item, "name")),
+                custom_make_model=_str(item, "customMakeModel"),
+                gear_make_name=_first_not_none(_str(item, "gearMakeName"), _str(item, "brand")),
+                gear_model_name=_first_not_none(_str(item, "gearModelName"), _str(item, "model")),
+                gear_type_name=_first_not_none(_str(item, "gearTypeName"), _str(item, "gearType")),
+                gear_status_name=_first_not_none(
+                    _str(item, "gearStatusName"), _str(item, "status")
+                ),
+                date_begin=_parse_gear_date(
+                    _first_not_none(item.get("dateBegin"), item.get("firstUseDate"))
+                ),
+                date_end=_parse_gear_date(item.get("dateEnd")),
+                maximum_meters=maximum if maximum is not None and maximum > 0 else None,
+                notes=_str(item, "notes"),
+            )
+        )
+    return items
+
+
+def parse_gear_stats(raw: str) -> GearStats:
+    """解析装备累计使用统计；空响应或缺字段时保留 None。"""
+    if raw.strip() in ("", "null"):
+        return GearStats()
+    root = _obj(_loads(raw)) or {}
+    distance = _first_not_none(_dbl(root, "totalDistance"), _dbl(root, "totalDistanceMeters"))
+    processing = _bool(root, "processing")
+    if processing is None:
+        processing = _bool(root, "isProcessing")
+    return GearStats(
+        total_distance_meters=distance,
+        total_activities=_int(root, "totalActivities"),
+        processing=bool(processing or False),
+    )
+
+
 def parse_heart_rate_zones(raw: str) -> list[HeartRateZoneConfig]:
     array = _top_level_array(raw, "heartRateZones")
     items: list[HeartRateZoneConfig] = []
@@ -715,8 +786,10 @@ __all__ = [
     "local_wall_time",
     "parse_activities",
     "parse_activity_detail",
+    "parse_activity_gear",
     "parse_body_battery_reports",
     "parse_daily_summaries",
+    "parse_gear_stats",
     "parse_gmt_timestamp_millis",
     "parse_heart_rate_series",
     "parse_heart_rate_values",

@@ -326,8 +326,10 @@ def test_snapshot_round_trip_keeps_all_fields_and_ranges() -> None:
         GeoPoint(latitude=22.5431, longitude=114.0579),
         GeoPoint(latitude=22.5435, longitude=114.0585),
     )
+    gears = tuple(gp.parse_activity_gear(fixture("activity_gear.json")))
+    gear_stats = {gears[0].uuid: gp.parse_gear_stats(fixture("gear_stats.json"))}
     activities = tuple(
-        replace(item, route_points=track)
+        replace(item, route_points=track, gears=gears, gear_loaded=True)
         if item.id == 900002
         else item.with_detail(detail)
         if item.id == 900001
@@ -349,6 +351,7 @@ def test_snapshot_round_trip_keeps_all_fields_and_ranges() -> None:
         loaded_from=date(2026, 11, 15),
         loaded_to=date(2026, 12, 14),
         synced_at_millis=1_797_250_000_000,
+        gear_stats=tuple(gear_stats.items()),
     )
     encoded = SnapshotCodec.encode(snapshot)
     decoded = SnapshotCodec.decode(encoded)
@@ -360,6 +363,9 @@ def test_snapshot_round_trip_keeps_all_fields_and_ranges() -> None:
         "directWorkoutRpe",
         "scoreDurationQualifier",
         "routePoints",
+        "gears",
+        "gearLoaded",
+        "gearStats",
     ):
         assert marker in encoded
     assert decoded is not None
@@ -388,3 +394,48 @@ def test_snapshot_helpers_on_empty_snapshot() -> None:
     assert empty.heart_rate_zones_for("running") is None
     assert empty.recent_daily(date(2026, 1, 10), 7) == []
     assert empty.covers(date(2026, 1, 1), date(2026, 1, 1)) is False
+
+
+def test_activity_gear_and_stats_parse_tolerantly() -> None:
+    gear = gp.parse_activity_gear(fixture("activity_gear.json"))
+    assert len(gear) == 1
+    item = gear[0]
+    assert item.uuid == "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    assert item.title == "公路车"
+    assert item.make_model == "Specialized Tarmac SL7"
+    assert item.gear_make_name == "Specialized"
+    assert item.gear_model_name == "Tarmac SL7"
+    assert item.gear_type_name == "Bike"
+    assert item.gear_status_name == "active"
+    assert item.date_begin == date(2024, 3, 15)
+    assert item.date_end is None
+    assert item.maximum_meters == pytest.approx(600_000.0)
+    assert item.notes == "周末长距离与通勤"
+    assert item.is_retired is False
+
+    stats = gp.parse_gear_stats(fixture("gear_stats.json"))
+    assert stats.total_distance_meters == pytest.approx(321_860.0)
+    assert stats.total_activities == 24
+    assert stats.processing is False
+
+    # 容错：缺 uuid / 非对象条目跳过；v2 字段可回退；空统计得到空记录。
+    parsed = gp.parse_activity_gear(
+        '{"gear":[{"uuid":"u1","name":"训练鞋","brand":"Nike","model":"Pegasus",'
+        '"gearType":"SHOES","status":"RETIRED","firstUseDate":"2025-01-02",'
+        '"maxUsageDistanceMeters":500000},{"displayName":"没有 uuid"},null]}'
+    )
+    assert len(parsed) == 1
+    assert parsed[0].title == "训练鞋"
+    assert parsed[0].make_model == "Nike Pegasus"
+    assert parsed[0].is_retired is True
+    assert parsed[0].date_begin == date(2025, 1, 2)
+    assert parsed[0].maximum_meters == pytest.approx(500_000.0)
+    assert gp.parse_activity_gear("[]") == []
+    assert gp.parse_activity_gear("{}") == []
+    assert gp.parse_activity_gear("") == []
+    assert gp.parse_activity_gear("null") == []
+    empty_stats = gp.parse_gear_stats("{}")
+    assert empty_stats.total_distance_meters is None
+    assert empty_stats.total_activities is None
+    assert gp.parse_gear_stats('{"processing":true}').processing is True
+    assert gp.parse_gear_stats("").total_activities is None

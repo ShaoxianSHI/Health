@@ -59,6 +59,7 @@ class HealthUiState:
     selected_date: date | None = None
     visible_month: YearMonth | None = None
     open_activity_id: int | None = None
+    open_gear_uuid: str | None = None
     open_metric: MetricKind | None = None
     show_settings: bool = False
     fatal_error: str | None = None
@@ -175,6 +176,8 @@ class HealthController(QObject):
         self._pending_bb: set[date] = set()
         self._pending_track_ids: set[int] = set()
         self._pending_detail_ids: set[int] = set()
+        self._pending_gear_ids: set[int] = set()
+        self._pending_gear_stats: set[str] = set()
         self._dispatch.connect(self._run_posted, Qt.ConnectionType.QueuedConnection)
 
     # ------------------------------------------------------------------ 基础设施
@@ -321,6 +324,7 @@ class HealthController(QObject):
             onboarding_notice=None,
             show_settings=False,
             open_activity_id=None,
+            open_gear_uuid=None,
             open_metric=None,
         )
 
@@ -516,16 +520,32 @@ class HealthController(QObject):
             self._update(selected_date=today)
 
     def open_settings(self) -> None:
-        self._update(show_settings=True, open_activity_id=None, open_metric=None)
+        self._update(
+            show_settings=True,
+            open_activity_id=None,
+            open_gear_uuid=None,
+            open_metric=None,
+        )
 
     def close_settings(self) -> None:
         self._update(show_settings=False)
 
     def open_activity(self, activity_id: int) -> None:
-        self._update(open_activity_id=activity_id, open_metric=None, show_settings=False)
+        self._update(
+            open_activity_id=activity_id,
+            open_gear_uuid=None,
+            open_metric=None,
+            show_settings=False,
+        )
 
     def close_activity(self) -> None:
-        self._update(open_activity_id=None)
+        self._update(open_activity_id=None, open_gear_uuid=None)
+
+    def open_gear(self, gear_uuid: str) -> None:
+        self._update(open_gear_uuid=gear_uuid)
+
+    def close_gear(self) -> None:
+        self._update(open_gear_uuid=None)
 
     def open_metric(self, kind: MetricKind) -> None:
         self._update(open_metric=kind, show_settings=False)
@@ -632,6 +652,54 @@ class HealthController(QObject):
                 self._apply_canonical_update(updated)
         finally:
             self._post(lambda: self._pending_detail_ids.discard(activity_id))
+
+    def ensure_activity_gear(self, activity_id: int) -> None:
+        current = self._state
+        if current.stage != Stage.READY or current.snapshot is None:
+            return
+        activity = current.snapshot.activity(activity_id)
+        if activity is None or activity.gear_loaded:
+            return
+        if activity_id in self._pending_gear_ids:
+            return
+        self._pending_gear_ids.add(activity_id)
+        self._submit(lambda: self._load_activity_gear_job(activity_id))
+
+    def _load_activity_gear_job(self, activity_id: int) -> None:
+        try:
+            latest = self._canonical_snapshot
+            if latest is None:
+                return
+            activity = latest.activity(activity_id)
+            if activity is None or activity.gear_loaded:
+                return
+            updated = self._repository.load_activity_gear(latest, activity_id)
+            if updated is not latest:
+                self._apply_canonical_update(updated)
+        finally:
+            self._post(lambda: self._pending_gear_ids.discard(activity_id))
+
+    def ensure_gear_stats(self, gear_uuid: str) -> None:
+        current = self._state
+        if current.stage != Stage.READY or current.snapshot is None or not gear_uuid:
+            return
+        if current.snapshot.gear_stats_for(gear_uuid) is not None:
+            return
+        if gear_uuid in self._pending_gear_stats:
+            return
+        self._pending_gear_stats.add(gear_uuid)
+        self._submit(lambda: self._load_gear_stats_job(gear_uuid))
+
+    def _load_gear_stats_job(self, gear_uuid: str) -> None:
+        try:
+            latest = self._canonical_snapshot
+            if latest is None or latest.gear_stats_for(gear_uuid) is not None:
+                return
+            updated = self._repository.load_gear_stats(latest, gear_uuid)
+            if updated is not latest:
+                self._apply_canonical_update(updated)
+        finally:
+            self._post(lambda: self._pending_gear_stats.discard(gear_uuid))
 
     def ensure_activity_track(self, activity_id: int) -> None:
         current = self._state
